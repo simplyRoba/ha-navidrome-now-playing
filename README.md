@@ -6,9 +6,11 @@
 
 <p align="center">
   <a href="https://conventionalcommits.org"><img src="https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg" alt="Conventional Commits" /></a>
-  <a href="https://github.com/simplyRoba/ha-navidrome-now-playing/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/simplyRoba/ha-navidrome-now-playing/ci.yml" alt="GitHub Workflow Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/simplyRoba/ha-navidrome-now-playing" alt="License" /></a>
-  <a href="https://github.com/simplyRoba/ha-navidrome-now-playing/releases"><img src="https://img.shields.io/github/v/release/simplyRoba/ha-navidrome-now-playing" alt="Release" /></a>
+  <a href="https://github.com/simplyRoba/ha-navidrome-now-playing/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/simplyRoba/ha-navidrome-now-playing/ci.yml" alt="GitHub Workflow Status" /></a>
+  <a href="https://github.com/simplyRoba/ha-navidrome-now-playing/releases"><img src="https://img.shields.io/github/v/release/simplyRoba/ha-navidrome-now-playing" alt="Release" /></a> 
+  <img alt="GitHub Issues" src="https://img.shields.io/github/issues/simplyroba/ha-navidrome-now-playing">
+  <img src="https://img.shields.io/github/stars/simplyRoba/ha-navidrome-now-playing" alt="GitHub Repo stars" />
 </p>
 
 Display Navidrome playback in Home Assistant as a `media_player` entity.
@@ -70,12 +72,6 @@ Both filters apply when set. Leave **Player name** blank to follow playback acro
 If different matching users are playing simultaneously, the entity stays idle. Set **Playback username** to select one user.
 
 Use **Reconfigure** in Home Assistant to change its URL or generate a new pairing secret.
-
-## Security
-
-Pairing secrets are stored unencrypted in HA configuration and Navidrome plugin settings. Protect both, including their backups.
-
-Use HTTPS with a certificate trusted by Navidrome outside a trusted network.
 
 ## Development
 
