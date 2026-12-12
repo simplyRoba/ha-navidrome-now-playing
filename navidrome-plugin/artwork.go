@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const artworkIDHeader = "X-Navidrome-Artwork-ID"
+
 // Only the metadata owner writes Art. An artwork callback may take the entire
 // host invocation budget; it never owns the delivery lease or writes session.
 type artworkState struct {
@@ -142,7 +144,7 @@ func (e Engine) artwork(job string) error {
 	}
 	contentType, _, _ = mime.ParseMediaType(contentType)
 	req := request(c.URL+"/artwork", c.Secret, contentType, body)
-	req.Headers["X-Navidrome-Artwork-ID"] = cover
+	req.Headers[artworkIDHeader] = cover
 	_, _ = e.H.Send(req)
 	return nil
 }

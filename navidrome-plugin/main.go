@@ -54,16 +54,36 @@ func (runtimeHost) Raw(uri string) (string, []byte, error) { return host.Subsoni
 func (runtimeHost) Send(r Request) (*Response, error) {
 	response, err := host.HTTPSend(host.HTTPRequest{Method: "POST", URL: r.URL, Headers: r.Headers, Body: r.Body, TimeoutMs: r.TimeoutMs, NoFollowRedirects: r.NoFollowRedirects})
 	if err != nil || response == nil {
-		// Host errors can include URLs. Never log user-configured destinations,
-		// authorization headers, request bodies or response bodies here.
-		pdk.Log(pdk.LogWarn, "HA push HTTP request failed; delivery will retry")
+		// Host errors can include URLs. Log only the operation and HTTP status.
+		pdk.Log(pdk.LogWarn, pushWarning(r, 0))
 		return nil, err
 	}
 	if response.StatusCode != 200 {
-		pdk.Log(pdk.LogWarn, fmt.Sprintf("HA push HTTP status %d", response.StatusCode))
+		pdk.Log(pdk.LogWarn, pushWarning(r, int(response.StatusCode)))
 	}
 	return &Response{Status: int(response.StatusCode), Body: response.Body}, nil
 }
+
+func pushWarning(r Request, status int) string {
+	_, artwork := r.Headers[artworkIDHeader]
+	if status == 409 {
+		if artwork {
+			return "HA rejected the cover upload (HTTP 409). The cover is no longer requested. Playback updates can continue."
+		}
+		return "HA rejected the playback update (HTTP 409). Open Reconfigure in Home Assistant and copy the saved filters into the Navidrome plugin."
+	}
+	if status == 0 {
+		if artwork {
+			return "HA cover upload failed. The plugin will retry if Home Assistant requests the cover again."
+		}
+		return "HA playback update failed. The plugin will retry."
+	}
+	if artwork {
+		return fmt.Sprintf("HA cover upload failed (HTTP %d).", status)
+	}
+	return fmt.Sprintf("HA playback update failed (HTTP %d).", status)
+}
+
 func (runtimeHost) Now() time.Time { return time.Now() }
 func (runtimeHost) ID() (string, error) {
 	var b [24]byte

@@ -8,6 +8,34 @@ import (
 	"github.com/navidrome/navidrome/plugins/pdk/go/scrobbler"
 )
 
+func TestPushWarnings(t *testing.T) {
+	playback := request("https://private.example", "private-secret", "application/json", []byte("private-body"))
+	cover := request("https://private.example/artwork", "private-secret", "image/png", []byte("private-image"))
+	cover.Headers["X-Navidrome-Artwork-ID"] = "private-cover"
+	for _, tc := range []struct {
+		req    Request
+		status int
+		want   []string
+	}{
+		{playback, 409, []string{"playback update", "HTTP 409", "Reconfigure", "saved filters"}},
+		{cover, 409, []string{"cover upload", "HTTP 409", "no longer requested"}},
+		{playback, 401, []string{"playback update", "HTTP 401"}},
+		{cover, 413, []string{"cover upload", "HTTP 413"}},
+		{playback, 0, []string{"playback update", "retry"}},
+		{cover, 0, []string{"cover upload", "retry if"}},
+	} {
+		got := pushWarning(tc.req, tc.status)
+		if strings.Contains(got, "private") {
+			t.Fatal("warning exposed request data")
+		}
+		for _, text := range tc.want {
+			if !strings.Contains(got, text) {
+				t.Errorf("warning %q missing %q", got, text)
+			}
+		}
+	}
+}
+
 func TestConfigPreservesExactSavedFilters(t *testing.T) {
 	values := map[string]string{"playback_username": " saved ", "player_name": " Kitchen "}
 	filters := selectionFilters(readConfig(func(key string) (string, bool) {
