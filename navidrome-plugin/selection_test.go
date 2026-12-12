@@ -63,9 +63,8 @@ func TestExpiryFallsBackToMostRecentPaused(t *testing.T) {
 		}
 	}
 }
-func TestKVReadRaceNeverLosesRefreshToken(t *testing.T) {
-	// GetMany supplies a point-in-time batch, while the report arriving during
-	// artwork resolution belongs to the next collection (not the current send).
+func TestArtworkLookupNeverLosesRefreshToken(t *testing.T) {
+	// A report arriving during lookup belongs to the next collection.
 	h := fixture()
 	once := true
 	h.onJSON = func() {
@@ -75,6 +74,7 @@ func TestKVReadRaceNeverLosesRefreshToken(t *testing.T) {
 		}
 	}
 	tick(t, h)
+	runArt(t, h)
 	if latest(t, h).Selected["id"] != "song" {
 		t.Fatal("in-flight sample changed")
 	}

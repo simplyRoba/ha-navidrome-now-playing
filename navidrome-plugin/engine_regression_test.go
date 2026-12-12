@@ -218,7 +218,7 @@ func TestExpiryEventFreePlayingAndPaused(t *testing.T) {
 			if latest(t, h).Selected != nil || latest(t, h).Status != "no_match" || latest(t, h).Count != 0 {
 				t.Fatal("expiry did not clear", latest(t, h))
 			}
-			if h.jsonCalls != 1 || h.kvWrites != 1 {
+			if h.jsonCalls != 0 || h.kvWrites != 1 {
 				t.Fatal("expiry polled playback or modified records")
 			}
 		})
@@ -362,6 +362,8 @@ func TestSanitizedMetadataPrivacyAndOpaqueArt(t *testing.T) {
 	r := report(h, "player /?&", "playing", "track /?&")
 	r.Track.Title = "Exact callback"
 	put(t, h, r)
+	tick(t, h)
+	runArt(t, h)
 	tick(t, h)
 	s := latest(t, h)
 	if s.Selected["title"] != "Exact callback" || s.Selected["coverArt"] != "al-1" || s.Selected["playerId"] != r.PlayerId {

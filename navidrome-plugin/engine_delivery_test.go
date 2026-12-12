@@ -12,15 +12,21 @@ import (
 func TestArtworkFailureDoesNotBlockMetadataOrHeartbeat(t *testing.T) {
 	h := fixture()
 	tick(t, h)
+	runArt(t, h)
+	tick(t, h)
+	if latest(t, h).Selected["coverArt"] != "al-1" {
+		t.Fatal("missing original cover")
+	}
 	r := report(h, "stable-client", "playing", "new")
 	r.Track.Duration = 3600
 	put(t, h, r)
 	h.jsonError = errors.New("unavailable")
 	h.now = h.now.Add(90 * time.Second)
 	tick(t, h)
+	runArt(t, h)
 	h.now = h.now.Add(90 * time.Second)
 	tick(t, h)
-	if len(h.requests) != 3 || latest(t, h).Selected["id"] != "new" || latest(t, h).Selected["title"] != "Callback title" {
+	if len(h.requests) != 4 || latest(t, h).Selected["id"] != "new" || latest(t, h).Selected["title"] != "Callback title" {
 		t.Fatal("artwork failure blocked authoritative metadata or heartbeat")
 	}
 	if _, ok := latest(t, h).Selected["coverArt"]; ok {
@@ -29,14 +35,15 @@ func TestArtworkFailureDoesNotBlockMetadataOrHeartbeat(t *testing.T) {
 	// Stops don't depend on artwork API availability, so they clear immediately.
 	put(t, h, report(h, "stable-client", "stopped", "new"))
 	tick(t, h)
-	if latest(t, h).Sequence != 4 || latest(t, h).Selected != nil {
+	if latest(t, h).Sequence != 5 || latest(t, h).Selected != nil {
 		t.Fatal(latest(t, h))
 	}
 }
-func TestReportDuringCollectionRemainsPending(t *testing.T) {
+func TestReportDuringArtworkLookupRemainsPending(t *testing.T) {
 	h := fixture()
 	h.onJSON = func() { put(t, h, report(h, "stable-client", "stopped", "song")) }
 	tick(t, h)
+	runArt(t, h)
 	h.onJSON = nil
 	h.now = h.now.Add(time.Second)
 	tick(t, h)
@@ -129,6 +136,8 @@ func TestSubsonicArtworkErrorsStillPublishCallbackMetadata(t *testing.T) {
 		h := fixture()
 		h.raw = raw
 		tick(t, h)
+		runArt(t, h)
+		tick(t, h)
 		if len(h.requests) != 1 || latest(t, h).Status != "selected" || latest(t, h).Selected["id"] != "song" || latest(t, h).Selected["title"] != "Callback title" {
 			t.Fatal("optional artwork blocked callback metadata", raw)
 		}
@@ -155,12 +164,15 @@ func TestSelectedOnlyArtworkBudget(t *testing.T) {
 		return ack(snap(t, r), []string{"unknown", "private-track", "song", "al-1", "al-1"}), nil
 	}
 	tick(t, h)
-	if len(h.requests) != 2 || h.requests[1].Headers["X-Navidrome-Artwork-ID"] != "al-1" {
+	runArt(t, h)
+	tick(t, h)
+	runArt(t, h)
+	if len(h.requests) != 3 || h.requests[2].Headers["X-Navidrome-Artwork-ID"] != "al-1" {
 		t.Fatal("only selected art allowed")
 	}
 	h.now = h.now.Add(90 * time.Second)
 	tick(t, h)
-	if snap(t, h.requests[2]).Sequence != 2 {
+	if snap(t, h.requests[3]).Sequence != 3 {
 		t.Fatal("art blocked metadata ACK")
 	}
 }

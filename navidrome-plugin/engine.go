@@ -88,7 +88,7 @@ type session struct {
 	Pending         *Snapshot
 	PendingSince    int64
 	Newest          bool
-	ImageCursor     int
+	Art             artworkState
 	Next            int64
 	Failures        int
 	RefreshFailed   bool
@@ -106,6 +106,12 @@ func config(urlString, secret string) bool {
 	_, receiver, found := strings.Cut(u.Path, "/api/navidrome_nowplaying/")
 	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && !strings.Contains(urlString, "#") && found && receiver != "" && !strings.Contains(receiver, "/") && secret != "" && !strings.ContainsAny(secret, "\r\n")
 }
+func configFingerprint(c Config, users []string) string {
+	sort.Strings(users)
+	digest := sha256.Sum256([]byte(c.URL + "\x00" + c.Secret + "\x00" + strings.Join(users, "\x00") + "\x00" + c.Username + "\x00" + c.PlayerName))
+	return hex.EncodeToString(digest[:])
+}
+
 func (e Engine) Authorized(username string) (bool, error) {
 	c := e.H.Config()
 	if !config(c.URL, c.Secret) {
@@ -244,9 +250,7 @@ func (e Engine) tick(deadlineID string, force bool, failures int) (result error)
 		return err // never heartbeat old playback while a write is outstanding
 	}
 	force = force || replayed
-	sort.Strings(users)
-	digest := sha256.Sum256([]byte(u + "\x00" + secret + "\x00" + strings.Join(users, "\x00") + "\x00" + c.Username + "\x00" + c.PlayerName))
-	fingerprint := hex.EncodeToString(digest[:])
+	fingerprint := configFingerprint(c, users)
 	var st session
 	data, _, err := e.H.Get("session")
 	if err != nil {
@@ -283,6 +287,7 @@ func (e Engine) tick(deadlineID string, force bool, failures int) (result error)
 			st.RefreshNext = now.Unix() + int64(1<<st.RefreshFailures)
 		} else {
 			st.RefreshFailures = 0
+			st.keepArtwork(snapshot.Selected)
 			st.Snapshot = snapshot
 			st.Expiry = snapshot.Expiry
 			st.Newest = st.Pending != nil
@@ -303,8 +308,12 @@ func (e Engine) tick(deadlineID string, force bool, failures int) (result error)
 	if len(st.Snapshot.At) == 0 {
 		return e.save(st)
 	}
+	artChanged := e.applyArtwork(&st)
 	if now.Unix() < st.Next {
-		if refresh || reset {
+		if st.Pending == nil && st.Art.RetryAt > 0 && now.Unix() >= st.Art.RetryAt {
+			return e.saveAndScheduleArt(st, nil)
+		}
+		if refresh || reset || artChanged {
 			return e.save(st)
 		}
 		return nil
@@ -343,10 +352,6 @@ func (e Engine) deliver(u, secret string, now time.Time, st session) error {
 		validAck := err == nil && response != nil && response.Status == 200 && len(response.Body) <= maxSnapshot && json.Unmarshal(response.Body, &ack) == nil && ack.Accepted != nil && ack.Sequence != nil
 		success := validAck && *ack.Accepted && ack.Instance != nil && *ack.Instance == st.Instance && *ack.Sequence == st.Sequence
 		if success {
-			var streams []Stream
-			if st.Pending.Status == "selected" && st.Pending.Selected != nil {
-				streams = []Stream{st.Pending.Selected}
-			}
 			// A duplicate ACK does not renew HA availability. If retries used up
 			// a heartbeat interval, send the current state at a fresh sequence now.
 			if now.Unix()-st.PendingSince >= heartbeatSeconds {
@@ -356,19 +361,15 @@ func (e Engine) deliver(u, secret string, now time.Time, st session) error {
 			st.Sequence++ // sequence 1 remains pending until explicitly acknowledged
 			st.Failures = 0
 			st.Next = now.Unix() + heartbeatSeconds
-			if st.Newest {
-				st.Next = 0
+			if !st.Newest {
+				return e.saveAndScheduleArt(st, ack.Missing)
 			}
-			// Persist the acknowledgement before slow, optional artwork work.
+			st.Next = 0
+			st.Newest = false
 			if err := e.save(st); err != nil {
 				return err
 			}
-			if st.Newest {
-				st.Newest = false
-				continue // newest metadata takes priority over obsolete artwork
-			}
-			e.images(u, secret, streams, ack.Missing, &st.ImageCursor)
-			return e.save(st)
+			continue // newest metadata takes priority over obsolete artwork
 		}
 		if validAck {
 			// HA forgot its instance, or rejected it as retired. Never reuse that ID.
@@ -377,6 +378,7 @@ func (e Engine) deliver(u, secret string, now time.Time, st session) error {
 				return err
 			}
 			st.Instance = id
+			st.Art = artworkState{}
 			st.Sequence = 1
 			st.Pending = nil
 			st.Newest = false
@@ -437,44 +439,6 @@ func number(v any) (float64, bool) {
 }
 func request(u, secret, mime string, body []byte) Request {
 	return Request{URL: u, Headers: map[string]string{"Authorization": "Bearer " + secret, "Content-Type": mime}, Body: body, TimeoutMs: 7000, NoFollowRedirects: true}
-}
-func (e Engine) images(u, secret string, streams []Stream, missing []string, cursor *int) {
-	owners := map[string]string{}
-	for _, s := range streams {
-		id, _ := s["coverArt"].(string)
-		user, _ := s["username"].(string)
-		if id != "" && user != "" {
-			owners[id] = user
-		}
-	}
-	seen := map[string]bool{}
-	attempts := 0
-	start := *cursor
-	for offset := 0; offset < len(missing); offset++ {
-		index := (start + offset) % len(missing)
-		id := missing[index]
-		user, ok := owners[id]
-		if !ok || seen[id] || strings.ContainsAny(id, "\r\n") {
-			continue
-		}
-		seen[id] = true
-		// Metadata + at most two image requests stay within the callback budget.
-		if attempts == 2 {
-			break
-		}
-		attempts++
-		*cursor = (index + 1) % len(missing)
-		contentType, body, err := e.H.Raw("getCoverArt?id=" + url.QueryEscape(id) + "&size=1000&u=" + url.QueryEscape(user))
-		if err != nil || !validImage(contentType, body) {
-			continue
-		}
-		contentType, _, _ = mime.ParseMediaType(contentType)
-		req := request(u+"/artwork", secret, contentType, body)
-		req.Headers["X-Navidrome-Artwork-ID"] = id
-		// Artwork failures never affect the metadata acknowledgement. HA requests
-		// uncached art again on the next heartbeat; no image cache or extra queue.
-		_, _ = e.H.Send(req)
-	}
 }
 func validImage(contentType string, b []byte) bool {
 	if len(b) == 0 || len(b) > maxImage {

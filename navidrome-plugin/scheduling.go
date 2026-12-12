@@ -18,6 +18,8 @@ type deadline struct {
 
 func (e Engine) Callback(payload string) error {
 	switch {
+	case strings.HasPrefix(payload, "art:"):
+		return e.artwork(strings.TrimPrefix(payload, "art:"))
 	case strings.HasPrefix(payload, "init:"):
 		failures, _ := strconv.Atoi(strings.TrimPrefix(payload, "init:"))
 		return e.tick("", false, failures)
@@ -174,6 +176,9 @@ func (e Engine) plan(failed bool, fallback deadline) error {
 		return e.arm(now+int64(1<<n), n, old)
 	}
 	at := st.Next
+	if st.Pending == nil && st.Art.RetryAt > 0 && st.Art.RetryAt < at {
+		at = st.Art.RetryAt
+	}
 	if st.RefreshFailed {
 		at = st.RefreshNext // old metadata must not heartbeat while refresh fails
 	} else if st.Expiry > 0 && (at == 0 || st.Expiry < at) {

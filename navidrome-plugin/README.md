@@ -49,9 +49,9 @@ Reports and expiry state persist across restarts. A fresh installation waits for
 
 - Missing playback events: check assigned users, library access and scrobble filters. Supported triggers: `reportPlayback` and legacy `scrobble(submission=false)`.
 - Storage errors suspend updates. Unsaved reports retry in memory (128 reports / 1 MiB); reloads lose them. More than 128 matching players fails rather than truncates.
-- Artwork errors: metadata delivery continues. No plugin-side timeout for internal resizing.
+- Covers load separately. Failed lookups retry twice, 32 seconds apart.
 - Timing: one-shot timers for playback reports (coalesced within one second), source expiry, retries and 90-second heartbeats. No recurring idle clock. Retry backoff is 2–32 seconds; HTTP timeout is seven seconds; delivery lease is 120 seconds.
-- Limits: 128 matching players, one selected stream / 1 MiB per snapshot, 2 MiB playback store, 4 MiB host JSON, 10 MiB per image, two artwork attempts per tick.
+- Limits: 128 matching players, one selected stream / 1 MiB per snapshot, 2 MiB playback store, 4 MiB host JSON, 10 MiB per image.
 
 [Protocol contract](../protocol/README.md).
 

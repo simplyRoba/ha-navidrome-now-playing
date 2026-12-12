@@ -268,30 +268,33 @@ func TestOneShotBurstCoalescesAndPreemptsHeartbeat(t *testing.T) {
 		t.Fatal("report did synchronous work or created unbounded wakes", h.schedules)
 	}
 	h.advance(t, time.Second)
-	if len(h.requests) != 2 || latest(t, h.fakeHost).Selected["id"] != "new" || h.callbacks != 2 {
+	if len(h.requests) != 2 || latest(t, h.fakeHost).Selected["id"] != "new" || h.callbacks != 3 {
 		t.Fatal("report waited for heartbeat")
 	}
-	if len(h.cache) != 3 || len(h.kv) != 1 || len(h.schedules) != 1 {
+	h.advance(t, time.Second) // publish the resolved cover ID
+	if len(h.cache) != 4 || len(h.kv) != 1 || len(h.schedules) != 1 {
 		t.Fatal("unbounded storage/timers", h.schedules)
 	}
 }
 
 func TestOneShotReportsDuringSlowWork(t *testing.T) {
-	for _, stage := range []string{"collect", "http", "art"} {
+	for _, stage := range []string{"lookup", "http", "resize", "upload"} {
 		t.Run(stage, func(t *testing.T) {
 			h := harness()
 			h.put(t, "playing", "old")
 			update := func() {
-				// Cross a bucket boundary while the owner is running. Fire the
-				// newly arriving event while its lease is still held.
+				// Fire an incoming report before the slow host operation returns.
 				h.mu.Lock()
 				h.now = h.now.Add(time.Second)
 				h.mu.Unlock()
 				h.put(t, "playing", "new")
 				h.advance(t, time.Second)
+				if stage != "http" && latest(t, h.fakeHost).Selected["id"] != "new" {
+					t.Fatal("playback waited for artwork")
+				}
 			}
 			switch stage {
-			case "collect":
+			case "lookup":
 				h.onJSON = update
 			case "http":
 				h.send = func(r Request) (*Response, error) {
@@ -301,10 +304,17 @@ func TestOneShotReportsDuringSlowWork(t *testing.T) {
 					update()
 					return ack(snap(t, r), nil), nil
 				}
-			case "art":
-				h.rawHook = update
+			case "resize", "upload":
+				if stage == "resize" {
+					h.rawHook = update
+				}
 				h.send = func(r Request) (*Response, error) {
 					if strings.HasSuffix(r.URL, "/artwork") {
+						if stage == "resize" {
+							t.Fatal("uploaded an obsolete image")
+						}
+						h.send = nil
+						update()
 						return &Response{Status: 200}, nil
 					}
 					return ack(snap(t, r), []string{"al-1"}), nil
@@ -580,6 +590,7 @@ func TestOneShotSelectedHeartbeatDoesNotRecollect(t *testing.T) {
 	h.start(t)
 	first := latest(t, h.fakeHost)
 	h.advance(t, time.Hour)
+	// Bootstrap, lookup and cover update, followed by 39 heartbeats.
 	if h.jsonCalls != 1 || len(h.requests) != 41 || h.callbacks != 42 {
 		t.Fatal("heartbeat polled metadata or ran a recurring clock", h.jsonCalls, len(h.requests), h.callbacks)
 	}
@@ -733,7 +744,7 @@ func TestOneShotReportAfterFinalPlanReadBeforeLeaseCancel(t *testing.T) {
 	}
 	before := len(h.requests)
 	h.advance(t, time.Second)
-	if len(h.requests) != before+1 || latest(t, h.fakeHost).Selected["id"] != "late" {
+	if len(h.requests) != before+2 || snap(t, h.requests[before]).Selected["id"] != "late" || latest(t, h.fakeHost).Selected["coverArt"] != "al-1" {
 		t.Fatal("final lease window lost report or waited for heartbeat")
 	}
 }

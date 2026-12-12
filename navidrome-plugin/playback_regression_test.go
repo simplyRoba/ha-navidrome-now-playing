@@ -164,6 +164,8 @@ func TestArtworkUTF8ByteBoundsDoNotBlockMetadata(t *testing.T) {
 		}
 		h.raw = string(raw)
 		tick(t, h)
+		runArt(t, h)
+		tick(t, h)
 		s := latest(t, h)
 		if s.Selected["id"] != "song" || s.Selected["title"] != "Callback title" {
 			t.Fatal("art blocked metadata")

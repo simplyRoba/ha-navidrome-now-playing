@@ -158,6 +158,22 @@ func tick(t *testing.T, h *fakeHost) {
 		t.Fatal(err)
 	}
 }
+
+// Fire the separate artwork callback without advancing the metadata clock.
+func runArt(t *testing.T, h *fakeHost) {
+	t.Helper()
+	for id, payload := range h.schedules {
+		if strings.HasPrefix(payload, "art:") {
+			if err := (Engine{h}).Callback(payload); err != nil {
+				t.Fatal(err)
+			}
+			_ = h.Cancel(id)
+			return
+		}
+	}
+	t.Fatal("expected an artwork job")
+}
+
 func latest(t *testing.T, h *fakeHost) Snapshot {
 	t.Helper()
 	return snap(t, h.requests[len(h.requests)-1])
@@ -179,7 +195,7 @@ func TestSnapshotAndEventDelivery(t *testing.T) {
 	if s.Version != 2 || s.Sequence != 1 || s.Status != "selected" || s.Count != 1 || s.Selected["playerId"] != "stable-client" || s.Selected["duration"] != float64(180) || s.Selected["positionMs"] != float64(1234) {
 		t.Fatal(s)
 	}
-	if s.Selected["title"] != "Callback title" || h.uris[0] != "getSong?u=alice&id=song" {
+	if s.Selected["title"] != "Callback title" || len(h.uris) != 0 {
 		t.Fatal(s, h.uris)
 	}
 	for i := 0; i < 1000; i++ {
@@ -198,7 +214,10 @@ func TestSnapshotAndEventDelivery(t *testing.T) {
 	if latest(t, h).Status != "no_match" || latest(t, h).Selected != nil || latest(t, h).Count != 0 {
 		t.Fatal(latest(t, h))
 	}
-	if len(h.cache) != 3 || len(h.kv) != 1 || len(h.schedules) > 3 {
+	// Drain both obsolete jobs. Neither may look up a stopped track.
+	runArt(t, h)
+	runArt(t, h)
+	if h.jsonCalls != 0 || len(h.cache) != 3 || len(h.kv) != 1 || len(h.schedules) > 3 {
 		t.Fatal("unbounded state")
 	}
 }
@@ -209,7 +228,7 @@ func TestHeartbeatPreservesSnapshotTimestamp(t *testing.T) {
 	h.now = h.now.Add(90 * time.Second)
 	tick(t, h)
 	second := latest(t, h)
-	if first.At != second.At || second.Sequence != 2 || h.jsonCalls != 1 || second.Selected["positionMs"] != first.Selected["positionMs"] {
+	if first.At != second.At || second.Sequence != 2 || h.jsonCalls != 0 || second.Selected["positionMs"] != first.Selected["positionMs"] {
 		t.Fatal(first, second, h.jsonCalls)
 	}
 }
@@ -297,7 +316,10 @@ func TestImageAuthorizationMIMEAndFlags(t *testing.T) {
 		return ack(snap(t, r), []string{"private", "al-1", "al-1", "unknown"}), nil
 	}
 	tick(t, h)
-	if len(h.requests) != 2 || h.uris[1] != "getCoverArt?id=al-1&size=1000&u=alice" {
+	runArt(t, h)
+	tick(t, h)
+	runArt(t, h)
+	if len(h.requests) != 3 || h.uris[1] != "getCoverArt?id=al-1&size=1000&u=alice" {
 		t.Fatal(h.uris)
 	}
 	for _, r := range h.requests {
@@ -305,7 +327,7 @@ func TestImageAuthorizationMIMEAndFlags(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
-	art := h.requests[1]
+	art := h.requests[2]
 	if art.Headers["X-Navidrome-Artwork-ID"] != "al-1" || art.Headers["Content-Type"] != "image/png" || string(art.Body) != string(h.image) {
 		t.Fatal(art)
 	}
@@ -313,13 +335,15 @@ func TestImageAuthorizationMIMEAndFlags(t *testing.T) {
 	h.image = []byte(`{"status":"failed"}`)
 	h.now = h.now.Add(90 * time.Second)
 	tick(t, h)
-	if len(h.requests) != 3 || latest(t, h).Sequence != 2 {
+	runArt(t, h)
+	if len(h.requests) != 4 || latest(t, h).Sequence != 3 {
 		t.Fatal("image failure blocked metadata")
 	}
 	h.rawError = errors.New("image failure")
 	h.now = h.now.Add(90 * time.Second)
 	tick(t, h)
-	if len(h.requests) != 4 {
+	runArt(t, h)
+	if len(h.requests) != 5 {
 		t.Fatal("image error blocked metadata")
 	}
 	for _, v := range h.cache {

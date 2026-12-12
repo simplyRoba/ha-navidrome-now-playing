@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -249,16 +248,6 @@ func (e Engine) collect(users []string, now time.Time) (Snapshot, error) {
 	out.Status = "selected"
 	out.At = time.Unix(r.Timestamp, 0).UTC().Format(time.RFC3339)
 	out.Selected = normalize(Stream{"id": r.Track.ID, "title": r.Track.Title, "artist": r.Track.Artist, "album": r.Track.Album, "duration": r.Track.Duration, "username": r.Username, "playerId": r.PlayerId, "playerName": r.PlayerName, "state": r.State, "positionMs": r.PositionMs, "playbackRate": r.PlaybackRate})
-	if r.Track.ID != "" {
-		raw, err := e.H.JSON("getSong?u=" + url.QueryEscape(r.Username) + "&id=" + url.QueryEscape(r.Track.ID))
-		// Callback metadata is authoritative; artwork is optional enrichment.
-		// API failures or malformed artwork must not block delivery/heartbeats.
-		if err == nil {
-			if art, err := songArtwork(raw, r.Track.ID); err == nil && art != "" {
-				out.Selected["coverArt"] = art
-			}
-		}
-	}
 	b, err := json.Marshal(out)
 	if err != nil {
 		return out, err

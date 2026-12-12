@@ -18,13 +18,14 @@ func TestSharedProtocolFixtures(t *testing.T) {
 	if snapshot.Version != 2 || snapshot.Status != "selected" || snapshot.Count < 1 || snapshot.Selected == nil {
 		t.Fatal("shared fixture must use protocol v2 selection", snapshot)
 	}
-	h := fixture()
+	h := emptyFixture()
 	ack, err := os.ReadFile("../protocol/fixtures/ack.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	state := session{
 		Instance: snapshot.Instance, Sequence: snapshot.Sequence, Snapshot: snapshot,
+		Fingerprint: configFingerprint(h.Config(), h.users),
 	}
 	h.send = func(r Request) (*Response, error) {
 		if r.URL == h.url {
@@ -46,6 +47,7 @@ func TestSharedProtocolFixtures(t *testing.T) {
 	if saved.Sequence != 2 || saved.Failures != 0 || saved.Pending != nil {
 		t.Fatal("shared ack was not accepted", saved)
 	}
+	runArt(t, h)
 	if len(h.requests) != 2 || h.requests[1].Headers["X-Navidrome-Artwork-ID"] != "al-1" {
 		t.Fatal("shared ack did not request artwork", h.requests)
 	}
