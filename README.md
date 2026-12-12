@@ -42,6 +42,8 @@ The entity is read-only. Playback controls remain in your music client.
 
 ### Navidrome
 
+The release package requests HTTP access to any host (`*`) so you can choose your Home Assistant address. To limit access, [build with a restricted host list](navidrome-plugin/README.md#security) instead of downloading the package.
+
 1. Download `navidrome-nowplaying.ndp` from the [latest release](https://github.com/simplyRoba/ha-navidrome-now-playing/releases/latest).
 2. Place it in Navidrome’s configured plugins folder.
 3. Open **Plugins → Rescan**.
@@ -54,7 +56,7 @@ Use HTTPS unless you trust the entire network path between Navidrome and Home As
 1. In Home Assistant, open **Settings → Devices & services → Add integration → Navidrome Now Playing**.
 2. Enter the Home Assistant URL reachable from Navidrome.
 3. Copy the displayed **Push URL** and **secret** into the Navidrome plugin settings.
-4. Grant the plugin access to the account used by your playback client, approve its permissions and save.
+4. Grant the plugin access to the account used by your playback client, review and approve its permissions, then save.
 5. Select **Finish** in Home Assistant, then enable the Navidrome plugin.
 
 ### Verify playback

@@ -59,6 +59,12 @@ Reports and expiry state persist across restarts. A fresh installation waits for
 
 Use HTTPS with a certificate trusted by Navidrome outside a trusted network. Redirects are disabled. Set Push URL to the full receiver URL: no trailing slash, query, fragment or embedded credentials.
 
-Review `requiredHosts: ["*"]` before granting HTTP permission. To restrict outbound access, replace it with your HA host/IP/CIDR before packaging. Protect the saved secret and plugin settings.
+The release package allows HTTP requests to any host (`"requiredHosts": ["*"]`). Protect the saved secret and plugin settings.
+
+To restrict access, edit `permissions.http.requiredHosts` in [manifest.json](manifest.json) before building. For a public address, list the Home Assistant hostname. For a local address, [Navidrome also checks the resolved IP](https://github.com/navidrome/navidrome/blob/v0.64.2/plugins/README.md#http). A hostname alone won’t allow a private, loopback or link-local address.
+
+For example, if `ha.example.org` resolves to `192.168.1.50`, use `"requiredHosts": ["ha.example.org", "192.168.1.50"]`. If the Push URL uses the IP directly, list just the IP. Use a narrow CIDR range instead of a single IP only if the address changes.
+
+Rebuild and install the package, then [verify playback](../README.md#verify-playback).
 
 Host references: [scheduler](https://github.com/navidrome/navidrome/blob/v0.64.2/plugins/host_scheduler.go), [legacy playback callbacks](https://github.com/navidrome/navidrome/blob/v0.64.2/server/subsonic/media_annotation.go).
