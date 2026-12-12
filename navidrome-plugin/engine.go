@@ -123,17 +123,6 @@ func (e Engine) Authorized(username string) (bool, error) {
 	return false, nil
 }
 
-// Reports are serialized by Navidrome's scrobbler worker. Only callbacks
-// write player records; scheduler invocations read them without a shared index.
-func (e Engine) Report(r PlaybackReport) error {
-	err := e.storeReport(r)
-	if err != nil && config(e.H.Config().URL, e.H.Config().Secret) {
-		// A KV write may have succeeded before its refresh-token write failed.
-		// Force collection on recovery rather than waiting for another report.
-		_ = e.wake("report-retry", 2)
-	}
-	return err
-}
 func (e Engine) Init() error {
 	// Only the explicit OnInit resets identity, and only while holding the
 	// same atomic host lease as delivery. Recovery never resets session data.
@@ -194,6 +183,9 @@ func (e Engine) tick(deadlineID string, force bool, failures int) (result error)
 				}
 				return // watchdog releases the failed cancellation
 			}
+			if result != nil {
+				return // respect the backoff set by plan, including partial replays
+			}
 			// Close the final plan-read / lease-release window. A report wake
 			// consumed by a contender in that window must not wait for a heartbeat.
 			var st session
@@ -247,6 +239,11 @@ func (e Engine) tick(deadlineID string, force bool, failures int) (result error)
 	if err != nil {
 		return err
 	}
+	replayed, err := e.replayReports(users)
+	if err != nil {
+		return err // never heartbeat old playback while a write is outstanding
+	}
+	force = force || replayed
 	sort.Strings(users)
 	digest := sha256.Sum256([]byte(u + "\x00" + secret + "\x00" + strings.Join(users, "\x00") + "\x00" + c.Username + "\x00" + c.PlayerName))
 	fingerprint := hex.EncodeToString(digest[:])

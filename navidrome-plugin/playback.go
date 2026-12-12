@@ -46,11 +46,7 @@ func playerKey(username, id string) string {
 func validText(s string) bool {
 	return utf8.ValidString(s) && len(s) <= 4096 && !strings.ContainsRune(s, '\x00')
 }
-func (e Engine) storeReport(r PlaybackReport) error {
-	allowed, err := e.Authorized(r.Username)
-	if err != nil || !allowed {
-		return err
-	}
+func validateReport(r PlaybackReport) error {
 	// PlayerName is not unique, even within a user. Without the official stable
 	// ID there is no defensible fallback; fail rather than merge two clients.
 	if r.Username == "" || r.PlayerId == "" || r.Timestamp <= 0 || r.Timestamp > 253402300799 || r.PositionMs < 0 || r.PositionMs > 1<<53 {
@@ -72,9 +68,23 @@ func (e Engine) storeReport(r PlaybackReport) error {
 	if math.IsNaN(r.PlaybackRate) || math.IsInf(r.PlaybackRate, 0) || r.PlaybackRate > 1<<53 {
 		return errors.New("invalid playback rate")
 	}
-	if r.PlaybackRate <= 0 {
-		r.PlaybackRate = 1
+	return nil
+}
+
+func reportExpiry(r PlaybackReport, now int64) int64 {
+	seconds := int64(0)
+	switch r.State {
+	case "paused":
+		seconds = 30 * 60
+	case "playing", "starting":
+		remaining := math.Max(0, r.Track.Duration-float64(r.PositionMs)/1000)/r.PlaybackRate + 5
+		seconds = int64(math.Ceil(math.Min(remaining, float64(maxPlaybackSeconds))))
 	}
+	// Retrying a report must not restart its remaining-track timeout.
+	return min(r.Timestamp+seconds, now+maxPlaybackSeconds)
+}
+
+func (e Engine) storeReport(r PlaybackReport) error {
 	key := playerKey(r.Username, r.PlayerId)
 	data, exists, err := e.H.KVGet(key)
 	if err != nil {
@@ -102,9 +112,7 @@ func (e Engine) storeReport(r PlaybackReport) error {
 	}
 	now := e.H.Now()
 	receipt := now.UnixNano()
-	// The refresh token is also a monotonic receipt clock. Serialized callbacks
-	// make this safe; the scheduler never writes it. This orders same-second
-	// callbacks even if the host clock has coarse resolution or moves backwards.
+	// Direct saves and queued retries share one monotonic receipt clock.
 	token, _, err := e.H.Get("refresh")
 	if err != nil {
 		return err
@@ -116,17 +124,7 @@ func (e Engine) storeReport(r PlaybackReport) error {
 	if receipt <= old.ReceiptNano {
 		receipt = old.ReceiptNano + 1
 	}
-	seconds := int64(0)
-	switch r.State {
-	case "paused":
-		seconds = 30 * 60
-	case "playing", "starting":
-		remaining := math.Max(0, r.Track.Duration-float64(r.PositionMs)/1000)/r.PlaybackRate + 5
-		seconds = int64(math.Ceil(math.Min(remaining, float64(maxPlaybackSeconds))))
-	}
-	// Expiration is based on the server sample, not receipt time. A delayed
-	// callback cannot restart the remaining-track timeout.
-	record := playerRecord{Report: r, ReceiptNano: receipt, ExpiresAt: min(r.Timestamp+seconds, now.Unix()+maxPlaybackSeconds)}
+	record := playerRecord{Report: r, ReceiptNano: receipt, ExpiresAt: reportExpiry(r, now.Unix())}
 	ttl := record.ExpiresAt - now.Unix() + tombstoneSeconds
 	if ttl < tombstoneSeconds {
 		ttl = tombstoneSeconds
@@ -145,9 +143,9 @@ func (e Engine) storeReport(r PlaybackReport) error {
 		return err
 	}
 	if err := e.H.Set("refresh", []byte(strconv.FormatInt(receipt, 10))); err != nil {
-		return err
+		return errors.Join(errNotify, err)
 	}
-	return e.wake("report", 1)
+	return nil
 }
 func newer(a, b playerRecord) bool {
 	if a.Report.Timestamp != b.Report.Timestamp {
@@ -168,12 +166,19 @@ func (e Engine) collect(users []string, now time.Time) (Snapshot, error) {
 	for _, u := range users {
 		authorized[u] = true
 	}
+	queue, err := e.reportQueue()
+	if err != nil {
+		return out, err
+	}
+	if len(queue.Reports) != 0 || queue.GapUntil > now.Unix() {
+		return out, errors.New("incomplete playback reports")
+	}
 	keys, err := e.H.KVList(playerPrefix)
 	if err != nil {
 		return out, err
 	}
 	// Read in bounded batches; records are capped and total storage is bounded by
-	// the manifest. No shared mutable index, and no callback-owned state writes.
+	// the manifest. Collection never rewrites playback records.
 	var active, paused []playerRecord
 	for offset := 0; offset < len(keys); offset += 32 {
 		batch := keys[offset:min(offset+32, len(keys))]
@@ -202,6 +207,9 @@ func (e Engine) collect(users []string, now time.Time) (Snapshot, error) {
 			}
 			if record.ExpiresAt <= now.Unix() {
 				continue
+			}
+			if r.Timestamp <= queue.GapAt {
+				return out, errors.New("playback predates lost reports")
 			}
 			switch r.State {
 			case "playing", "starting":
