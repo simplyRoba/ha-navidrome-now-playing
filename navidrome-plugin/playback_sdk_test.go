@@ -8,6 +8,17 @@ import (
 	"github.com/navidrome/navidrome/plugins/pdk/go/scrobbler"
 )
 
+func TestConfigPreservesExactSavedFilters(t *testing.T) {
+	values := map[string]string{"playback_username": " saved ", "player_name": " Kitchen "}
+	filters := selectionFilters(readConfig(func(key string) (string, bool) {
+		value, ok := values[key]
+		return value, ok
+	}))
+	if filters.Username == nil || *filters.Username != " saved " || filters.PlayerName == nil || *filters.PlayerName != " Kitchen " {
+		t.Fatal("filter values must match the saved HA settings exactly")
+	}
+}
+
 func TestOfficialPlaybackReportAdapter(t *testing.T) {
 	h := emptyFixture()
 	official := scrobbler.PlaybackReportRequest{

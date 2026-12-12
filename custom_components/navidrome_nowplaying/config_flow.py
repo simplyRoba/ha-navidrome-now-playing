@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from html import escape
 from typing import Any
 from uuid import uuid4
 
@@ -12,7 +13,17 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import BooleanSelector, TextSelector
 
 from .const import CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME, DOMAIN
-from .models import normalize_base_url
+from .models import normalize_base_url, pending_filters
+
+_SOURCE_FILTER_KEYS = (CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME, "source_filters_migrated")
+
+
+def _filter_placeholder(value: str | None) -> str:
+    if value is None:
+        return "blank"  # Resolved to an instruction by the frontend translation.
+    # A raw HTML block prevents Markdown parsing; escaped text stays literal and copyable.
+    text = escape(value).replace("\r", "&#13;")
+    return f"<pre><code>{text}</code></pre>"
 
 
 def _push_schema(defaults: dict[str, Any], *, reconfigure: bool = False) -> vol.Schema:
@@ -59,7 +70,7 @@ class NavidromeNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
             "secret": secret,
             "push_url": f"{base_url}/api/navidrome_nowplaying/{receiver_id}",
         }
-        for key in (CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME, "source_filters_migrated"):
+        for key in _SOURCE_FILTER_KEYS:
             if key in existing:
                 data[key] = existing[key]
         return data
@@ -87,22 +98,34 @@ class NavidromeNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
             if self._reconfiguring:
                 entry = self._get_reconfigure_entry()
                 # The first v2 ACK may migrate filters while this form is open.
-                for key in (CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME, "source_filters_migrated"):
+                for key in _SOURCE_FILTER_KEYS:
                     if key in entry.data:
                         self._pending[key] = entry.data[key]
+                    else:
+                        self._pending.pop(key, None)
                 return self.async_update_reload_and_abort(
                     entry,
                     data=self._pending,
                     reason="reconfigure_successful",
                 )
             return self.async_create_entry(title="Navidrome", data=self._pending)
+
+        placeholders = {
+            "push_url": self._pending["push_url"],
+            "secret": self._pending["secret"],
+            "filter_migration": "none",
+        }
+        if self._reconfiguring and (filters := pending_filters(self._pending)) is not None:
+            username, player_name = filters
+            placeholders.update(
+                filter_migration="pending",
+                playback_username=_filter_placeholder(username),
+                player_name=_filter_placeholder(player_name),
+            )
         return self.async_show_form(
             step_id="pairing",
             data_schema=vol.Schema({}),
-            description_placeholders={
-                "push_url": self._pending["push_url"],
-                "secret": self._pending["secret"],
-            },
+            description_placeholders=placeholders,
             last_step=True,
         )
 
@@ -110,11 +133,7 @@ class NavidromeNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
         """Switch legacy entries to push, replacing rather than merging secrets."""
         entry = self._get_reconfigure_entry()
         # Legacy data contributes filters only; never read account credentials.
-        existing = {
-            key: entry.data[key]
-            for key in (CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME, "source_filters_migrated")
-            if key in entry.data
-        }
+        existing = {key: entry.data[key] for key in _SOURCE_FILTER_KEYS if key in entry.data}
         if entry.data.get("transport") == "push":
             for key in ("ha_base_url", "receiver_id", "secret", "push_url"):
                 if key in entry.data:

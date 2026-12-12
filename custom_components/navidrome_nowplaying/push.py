@@ -27,7 +27,7 @@ from .const import (
     PUSH_TIMEOUT_SECONDS,
 )
 from .coordinator import NowPlayingSnapshot, Selection, SelectionStatus
-from .models import parse_now_playing_entry
+from .models import parse_now_playing_entry, pending_filters
 
 URL = "/api/navidrome_nowplaying/{receiver_id}"
 RECEIVERS = f"{DOMAIN}_receivers"
@@ -161,10 +161,7 @@ class PushCoordinator(DataUpdateCoordinator[NowPlayingSnapshot]):
         self.generation = 0
         self._cancel_timeout = None
         self._entry = entry
-        self._legacy_filters = (
-            entry.data.get(CONF_PLAYBACK_USERNAME) or None,
-            entry.data.get(CONF_PLAYER_NAME) or None,
-        )
+        self._legacy_filters = pending_filters(entry.data)
         self._source_filters_migrated = entry.data.get("source_filters_migrated") is True
         self.last_update_success = False
 
@@ -187,13 +184,9 @@ class PushCoordinator(DataUpdateCoordinator[NowPlayingSnapshot]):
     def accept(self, snapshot):
         """Accept ordered snapshots; stale traffic cannot refresh liveness."""
         instance, sequence, instant, selection, filters = snapshot
-        if (
-            not self._source_filters_migrated
-            and any(self._legacy_filters)
-            and filters != self._legacy_filters
-        ):
+        if self._legacy_filters is not None and filters != self._legacy_filters:
             self.logger.warning(
-                "Copy saved playback_username and player_name filters to Navidrome plugin settings"
+                "Copy saved filters from Reconfigure in Home Assistant to Navidrome plugin settings"
             )
             raise SourceFiltersMismatch
         if instance != self.instance:
@@ -224,6 +217,7 @@ class PushCoordinator(DataUpdateCoordinator[NowPlayingSnapshot]):
         self.async_set_updated_data(self.data)
         if not self._source_filters_migrated:
             self._source_filters_migrated = True
+            self._legacy_filters = None
             # Persist after the ACK callback, without reloading the live receiver.
             self.hass.loop.call_soon(self._mark_source_filters_migrated)
         return True

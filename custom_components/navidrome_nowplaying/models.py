@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from math import isfinite
 from urllib.parse import urlsplit, urlunsplit
+
+from .const import CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,17 @@ def image_cache_hash(base_url: str, cover_art: str) -> str:
 
 def _optional_string(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
+
+
+def pending_filters(data: Mapping[str, object]) -> tuple[str | None, str | None] | None:
+    """Return the exact saved filters still needed for the first push match."""
+    if data.get("source_filters_migrated") is True:
+        return None
+    username = _optional_string(data.get(CONF_PLAYBACK_USERNAME))
+    player_name = _optional_string(data.get(CONF_PLAYER_NAME))
+    if username is None and player_name is None:
+        return None
+    return username, player_name
 
 
 def _optional_identifier(value: object) -> str | None:

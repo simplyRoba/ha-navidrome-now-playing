@@ -33,6 +33,8 @@ async def test_new_push_setup_and_pairing(hass):
         in result["description_placeholders"]["push_url"]
     )
     assert len(result["description_placeholders"]["secret"]) >= 43
+    assert set(result["description_placeholders"]) == {"push_url", "secret", "filter_migration"}
+    assert result["description_placeholders"]["filter_migration"] == "none"
     with patch(
         "custom_components.navidrome_nowplaying.async_setup_entry", new=AsyncMock(return_value=True)
     ):
@@ -90,6 +92,13 @@ async def test_migrate_and_rotate_push(hass):
         initial["flow_id"], {"ha_base_url": "http://ha.example"}
     )
     assert result["step_id"] == "pairing"
+    assert result["description_placeholders"] == {
+        "push_url": result["description_placeholders"]["push_url"],
+        "secret": result["description_placeholders"]["secret"],
+        "filter_migration": "pending",
+        "playback_username": "<pre><code>listener</code></pre>",
+        "player_name": "<pre><code>Kitchen</code></pre>",
+    }
     assert "password" in entry.data  # Not activated before Finish.
     with patch.object(hass.config_entries, "async_schedule_reload") as reload:
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
@@ -128,9 +137,77 @@ async def test_migrate_and_rotate_push(hass):
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
+@pytest.mark.parametrize(
+    ("push", "saved_data", "shown_filters"),
+    [
+        pytest.param(
+            False,
+            {CONF_PLAYER_NAME: "  `</pre>& [link](https://evil.example)  \t"},
+            {
+                "playback_username": "blank",
+                "player_name": "<pre><code>  `&lt;/pre&gt;&amp; [link](https://evil.example)  \t"
+                "</code></pre>",
+            },
+            id="legacy-without-username",
+        ),
+        pytest.param(
+            True,
+            {CONF_PLAYBACK_USERNAME: " \t ", CONF_PLAYER_NAME: ""},
+            {"playback_username": "<pre><code> \t </code></pre>", "player_name": "blank"},
+            id="push-with-blank-player",
+        ),
+        pytest.param(
+            True,
+            {
+                CONF_PLAYBACK_USERNAME: "listener",
+                CONF_PLAYER_NAME: "Kitchen",
+                "source_filters_migrated": True,
+            },
+            {},
+            id="already-migrated",
+        ),
+        pytest.param(
+            True, {CONF_PLAYBACK_USERNAME: "", CONF_PLAYER_NAME: None}, {}, id="empty-filters"
+        ),
+        pytest.param(False, {}, {}, id="absent-filters"),
+    ],
+)
+async def test_reconfigure_pairing_pending_filters(hass, push, saved_data, shown_filters):
+    data = (
+        {"transport": "push", "receiver_id": "receiver", "secret": "push-token"}
+        if push
+        else {"base_url": "https://music.example", "username": "api-user", "password": "api-pass"}
+    )
+    entry = MockConfigEntry(domain=DOMAIN, data=data | saved_data)
+    entry.add_to_hass(hass)
+    initial = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    assert initial.get("description_placeholders") is None
+    result = await hass.config_entries.flow.async_configure(
+        initial["flow_id"], {"ha_base_url": "https://ha.example"}
+    )
+    assert result["step_id"] == "pairing"
+    assert result["last_step"] is True
+    assert not result["data_schema"].schema
+    placeholders = dict(result["description_placeholders"])
+    assert placeholders.pop("push_url").startswith("https://ha.example/api/navidrome_nowplaying/")
+    secret = placeholders.pop("secret")
+    if push:
+        assert secret == "push-token"
+    else:
+        assert secret != "api-pass"
+    assert placeholders == {
+        "filter_migration": "pending" if shown_filters else "none",
+        **shown_filters,
+    }
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_rotation_form_preserves_migration_completed_while_open(hass):
     entry = MockConfigEntry(
         domain=DOMAIN,
+        unique_id="existing-identity",
         data={
             "transport": "push",
             "receiver_id": "receiver",
@@ -153,6 +230,7 @@ async def test_rotation_form_preserves_migration_completed_while_open(hass):
     result = await hass.config_entries.flow.async_configure(
         initial["flow_id"], {"ha_base_url": "http://ha.example", "rotate_secret": True}
     )
+    assert result["description_placeholders"]["filter_migration"] == "pending"
     hass.config_entries.async_update_entry(
         entry, data=dict(entry.data, source_filters_migrated=True)
     )
@@ -162,4 +240,5 @@ async def test_rotation_form_preserves_migration_completed_while_open(hass):
     assert entry.data["playback_username"] == " saved "
     assert entry.data["player_name"] is None
     assert entry.data["receiver_id"] == "receiver"
+    assert entry.unique_id == "existing-identity"
     assert entry.data["secret"] != "original"

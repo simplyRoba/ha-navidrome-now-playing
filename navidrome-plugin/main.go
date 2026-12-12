@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
@@ -17,11 +16,15 @@ import (
 type runtimeHost struct{}
 
 func (runtimeHost) Config() Config {
-	u, _ := pdk.GetConfig("push_url")
-	s, _ := pdk.GetConfig("secret")
-	username, _ := pdk.GetConfig("playback_username")
-	player, _ := pdk.GetConfig("player_name")
-	return Config{URL: u, Secret: s, Username: strings.TrimSpace(username), PlayerName: strings.TrimSpace(player)}
+	return readConfig(pdk.GetConfig)
+}
+
+func readConfig(get func(string) (string, bool)) Config {
+	u, _ := get("push_url")
+	s, _ := get("secret")
+	username, _ := get("playback_username")
+	player, _ := get("player_name")
+	return Config{URL: u, Secret: s, Username: username, PlayerName: player}
 }
 func (runtimeHost) Users() ([]string, error) {
 	users, err := host.UsersGetUsers()
