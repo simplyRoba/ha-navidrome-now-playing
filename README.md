@@ -71,7 +71,7 @@ If the track doesn’t appear, open **Developer tools → States** and find the 
 | --- | --- |
 | `unavailable` | Home Assistant is waiting for its first update or hasn’t accepted a new one in five minutes. Check that the plugin is enabled, Navidrome can reach the Push URL and the secret matches. After an upgrade, check for [saved filters](#upgrade-in-place). |
 | `idle` with `selection_status: no_match` | No playback matches. Check that the client sends now-playing reports, its account has plugin access and both [filters](#configuration) match or are blank. |
-| `idle` with `selection_status: ambiguous` | More than one user matches. Set **Playback username** in the plugin to follow one user. |
+| `idle` with `selection_status: ambiguous` | Set **Playback username** to follow one user. [After filtering](navidrome-plugin/README.md#selection-and-filters), multiple users are playing or starting, or only paused players from different users remain. |
 
 ## Configuration
 

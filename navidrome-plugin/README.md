@@ -41,7 +41,11 @@ Set `GO=/absolute/path/to/go` for a custom executable. Output uses the same `bui
 
 The plugin tracks reports by username and stable player ID. Username and Player name filters are exact and case-sensitive; both must match when set. Leave Player name empty to follow changes between players.
 
-Within one user, the newest `playing` or `starting` report wins. Paused players are considered only when none are active. Pause, stop and expiry reports update only their own player. If different matching users are active, selection is ambiguous; use a username filter to choose one.
+Pause, stop and expiry reports update only their own player. `matching_stream_count` counts all matching players with an unexpired `playing`, `starting` or `paused` report.
+
+The plugin first looks for `playing` or `starting` players. If it finds none, it looks for paused players instead. If the group contains players from multiple users, the result is `ambiguous`. For a single user, the newest report wins. If neither group has a match, the result is `no_match`.
+
+For example, if Alice is playing and Bob is paused, both players count but the plugin selects Alice. If Alice pauses too, the count stays at two and the result becomes `ambiguous`.
 
 Reports and expiry state persist across restarts. A fresh installation waits for its first playback report. Playing sessions expire after the remaining track duration plus five seconds, adjusted for playback rate; paused sessions expire after 30 minutes.
 

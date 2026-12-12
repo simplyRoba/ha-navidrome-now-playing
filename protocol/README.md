@@ -13,7 +13,7 @@ Require `Authorization: Bearer <shared-secret>` on both endpoints. Return 401 fo
 - `sequence`: integer, 1 through `2^63 - 1`.
 - `snapshot_at`: UTC ISO timestamp ending in `Z` or `+00:00`; ≤64 characters; ≤5 minutes in the future.
 - `selection_status`: `selected`, `no_match` or `ambiguous`.
-- `matching_stream_count`: integer 0–128, after source filters.
+- `matching_stream_count`: integer 0–128. Count all authorized, unexpired `playing`, `starting` and `paused` players that match the filters, including paused players excluded from [selection](../navidrome-plugin/README.md#selection-and-filters).
 - `selected_stream`: one object when selected, otherwise null.
 - `filters`: object containing `playback_username` and `player_name`, each null or a string ≤4096 UTF-8 bytes without NUL.
 
