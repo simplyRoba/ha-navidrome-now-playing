@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Mapping
 from html import escape
 from typing import Any
 from uuid import uuid4
@@ -16,6 +17,14 @@ from .const import CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME, DOMAIN
 from .models import normalize_base_url, pending_filters
 
 _SOURCE_FILTER_KEYS = (CONF_PLAYBACK_USERNAME, CONF_PLAYER_NAME, "source_filters_migrated")
+
+
+def _saved_pairing(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Compare only push settings, never legacy credentials or filter migration."""
+    if data.get("transport") != "push":
+        return {}
+    keys = ("transport", "ha_base_url", "receiver_id", "secret", "push_url")
+    return {key: data[key] for key in keys if key in data}
 
 
 def _filter_placeholder(value: str | None) -> str:
@@ -97,6 +106,8 @@ class NavidromeNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             if self._reconfiguring:
                 entry = self._get_reconfigure_entry()
+                if _saved_pairing(entry.data) != self._original_pairing:
+                    return self.async_abort(reason="pairing_changed")
                 # The first v2 ACK may migrate filters while this form is open.
                 for key in _SOURCE_FILTER_KEYS:
                     if key in entry.data:
@@ -134,10 +145,8 @@ class NavidromeNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         # Legacy data contributes filters only; never read account credentials.
         existing = {key: entry.data[key] for key in _SOURCE_FILTER_KEYS if key in entry.data}
-        if entry.data.get("transport") == "push":
-            for key in ("ha_base_url", "receiver_id", "secret", "push_url"):
-                if key in entry.data:
-                    existing[key] = entry.data[key]
+        self._original_pairing = _saved_pairing(entry.data)
+        existing.update(self._original_pairing)
         defaults = dict(existing)
         defaults.setdefault("ha_base_url", self._ha_url())
         errors = {}

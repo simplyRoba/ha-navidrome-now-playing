@@ -25,6 +25,7 @@
       "invalid_url": "Enter a valid http(s) URL without credentials, query parameters, or a fragment."
     },
     "abort": {
+      "pairing_changed": "The pairing changed while this form was open. Open Reconfigure again to review the current settings.",
       "reconfigure_successful": "Navidrome settings were updated."
     }
   }

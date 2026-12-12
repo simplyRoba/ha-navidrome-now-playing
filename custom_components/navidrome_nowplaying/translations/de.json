@@ -25,6 +25,7 @@
       "invalid_url": "Gib eine gültige HTTP(S)-URL ohne Zugangsdaten, Abfrageparameter oder Fragment ein."
     },
     "abort": {
+      "pairing_changed": "Die Kopplung wurde geändert, während dieses Formular geöffnet war. Öffne die Neukonfiguration erneut, um die aktuellen Einstellungen zu prüfen.",
       "reconfigure_successful": "Die Navidrome-Einstellungen wurden aktualisiert."
     }
   }

@@ -482,6 +482,11 @@ async def test_real_rotation_reload_preserves_entity(hass, push_entry, hass_clie
     await client.post(URL, headers=HEADERS, json=payload())
     registry = er.async_get(hass)
     unique_id = registry.async_get("media_player.navidrome").unique_id
+    older = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_RECONFIGURE, "entry_id": push_entry.entry_id},
+        data={"ha_base_url": "http://older.example"},
+    )
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": SOURCE_RECONFIGURE, "entry_id": push_entry.entry_id},
@@ -496,6 +501,14 @@ async def test_real_rotation_reload_preserves_entity(hass, push_entry, hass_clie
     assert hass.states.get("media_player.navidrome").state == "unavailable"
     assert registry.async_get("media_player.navidrome").unique_id == unique_id
     assert push_entry.data["receiver_id"] == "receiver"
+    # Finishing an older URL-only preview must not restore the retired secret.
+    current = push_entry.runtime_data
+    stale = await hass.config_entries.flow.async_configure(older["flow_id"], {})
+    await hass.async_block_till_done()
+    assert stale["reason"] == "pairing_changed"
+    assert push_entry.runtime_data is current
+    assert push_entry.data["ha_base_url"] == "http://ha.example/prefix"
+    assert push_entry.data["secret"] == new_secret
     assert (await client.post(URL, headers=HEADERS, json=payload(3))).status == 401
     response = await client.post(
         URL, headers={"Authorization": f"Bearer {new_secret}"}, json=payload(instance="new-plugin")
