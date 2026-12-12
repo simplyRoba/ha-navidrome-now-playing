@@ -62,6 +62,50 @@ func TestUncommittedStopSurvivesReadOrWriteFailure(t *testing.T) {
 	}
 }
 
+func TestStopDuringRetryACKPrecedesFreshSequence(t *testing.T) {
+	for _, storageOffline := range []bool{false, true} {
+		name := "saved"
+		if storageOffline {
+			name = "queued"
+		}
+		t.Run(name, func(t *testing.T) {
+			h := fixture()
+			e := Engine{h}
+			h.send = func(Request) (*Response, error) { return nil, errors.New("reply lost") }
+			tick(t, h)
+			h.now = h.now.Add(91 * time.Second)
+			h.send = func(r Request) (*Response, error) {
+				h.send = nil
+				if storageOffline {
+					h.kvError = errors.New("offline")
+				}
+				err := e.Report(report(h, "stable-client", "stopped", "song"))
+				if (err != nil) != storageOffline {
+					t.Fatal("unexpected stop result", err)
+				}
+				return ack(snap(t, r), nil), nil
+			}
+			err := e.Tick()
+			if storageOffline {
+				if len(h.requests) != 2 || !errors.Is(err, h.kvError) {
+					t.Fatal("sent a fresh sequence with an unsaved stop", len(h.requests), err)
+				}
+				h.kvError = nil
+				h.now = h.now.Add(2 * time.Second)
+				tick(t, h)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if len(h.requests) != 3 || string(h.requests[0].Body) != string(h.requests[1].Body) {
+				t.Fatal("expected an identical retry and one fresh update")
+			}
+			if got := latest(t, h); got.Sequence != 2 || got.Status != "no_match" {
+				t.Fatal("fresh update missed stop", got)
+			}
+		})
+	}
+}
+
 func TestReportAppendedDuringRetryWinsSameSecond(t *testing.T) {
 	h := &writeFaultHost{fakeHost: fixture(), failWrite: true}
 	e := Engine{h}

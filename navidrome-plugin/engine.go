@@ -236,161 +236,164 @@ func (e Engine) tick(deadlineID string, force bool, failures int) (result error)
 			result = err
 		}
 	}()
-	c := e.H.Config()
-	u, secret := c.URL, c.Secret
-	if !config(u, secret) {
-		return e.H.Set("session", []byte("{}"))
-	}
-	users, err := e.H.Users()
-	if err != nil {
-		return err
-	}
-	replayed, err := e.replayReports(users)
-	if err != nil {
-		return err // never heartbeat old playback while a write is outstanding
-	}
-	force = force || replayed
-	fingerprint := configFingerprint(c, users)
-	var st session
-	data, _, err := e.H.Get("session")
-	if err != nil {
-		return err
-	}
-	if len(data) > 0 {
-		if err = json.Unmarshal(data, &st); err != nil {
-			return err
-		}
-	}
-	now := e.H.Now().UTC()
-	reset := st.Fingerprint != fingerprint || st.Instance == "" || st.Snapshot.Version != 2
-	if reset {
-		id, err := e.H.ID()
-		if err != nil {
-			return err
-		}
-		st = session{Fingerprint: fingerprint, Instance: id, Sequence: 1, Snapshot: Snapshot{Version: 2, Status: "no_match"}}
-	}
-	token, tokenExists, err := e.H.Get("refresh")
-	if err != nil {
-		return err
-	}
-	newReport := tokenExists && st.Seen != string(token)
-	refresh := force || reset || newReport || (!st.RefreshFailed && st.Expiry > 0 && now.Unix() >= st.Expiry) || (st.RefreshFailed && now.Unix() >= st.RefreshNext)
-	if refresh {
-		// Capture the token BEFORE reading the persistent player records, so reports
-		// arriving during collection remain pending for the next delivery wake.
-		snapshot, err := e.collect(users, now)
-		st.RefreshFailed = err != nil
-		st.Seen = string(token)
-		if err != nil {
-			st.RefreshFailures = min(st.RefreshFailures+1, 5)
-			st.RefreshNext = now.Unix() + int64(1<<st.RefreshFailures)
-		} else {
-			st.RefreshFailures = 0
-			st.keepArtwork(snapshot.Selected)
-			st.Snapshot = snapshot
-			st.Expiry = snapshot.Expiry
-			st.Newest = st.Pending != nil
-			if st.Pending == nil {
-				st.Next = 0
-			}
-		}
-	}
-	// An event may mean a session stopped or expired. Until collection succeeds,
-	// do not heartbeat the old snapshot and risk reviving that session. This also
-	// prevents publishing an invented empty snapshot after failed initialization.
-	if st.RefreshFailed {
-		if refresh {
-			return e.save(st)
-		}
-		return nil
-	}
-	if len(st.Snapshot.At) == 0 {
-		return e.save(st)
-	}
-	artChanged := e.applyArtwork(&st)
-	if now.Unix() < st.Next {
-		if st.Pending == nil && st.Art.RetryAt > 0 && now.Unix() >= st.Art.RetryAt {
-			return e.saveAndScheduleArt(st, nil)
-		}
-		if refresh || reset || artChanged {
-			return e.save(st)
-		}
-		return nil
-	}
-	return e.deliver(u, secret, now, st)
-}
-
-func (e Engine) deliver(u, secret string, now time.Time, st session) error {
-	// At most the in-flight candidate and one coalesced newest snapshot.
+	// Keep the lease for at most one retry and one fresh update. Reports can
+	// arrive during HTTP, so the second pass must replay and collect again.
 	for sent := 0; sent < 2; sent++ {
-		if st.Pending == nil {
-			candidate := st.Snapshot
-			candidate.Instance = st.Instance
-			candidate.Sequence = st.Sequence
-			st.Pending = &candidate
-			st.PendingSince = now.Unix()
-			// Persist BEFORE HTTP: a lost response must retry identical metadata.
-			if err := e.save(st); err != nil {
-				return err
-			}
+		c := e.H.Config()
+		u, secret := c.URL, c.Secret
+		if !config(u, secret) {
+			return e.H.Set("session", []byte("{}"))
 		}
-		body, err := json.Marshal(st.Pending)
+		users, err := e.H.Users()
 		if err != nil {
 			return err
 		}
-		if len(body) > maxSnapshot {
-			return errors.New("snapshot too large")
+		replayed, err := e.replayReports(users)
+		if err != nil {
+			return err // never heartbeat old playback while a write is outstanding
 		}
-		response, err := e.H.Send(request(u, secret, "application/json", body))
-		var ack struct {
-			Accepted *bool    `json:"accepted"`
-			Instance *string  `json:"instance_id"`
-			Sequence *int64   `json:"accepted_sequence"`
-			Missing  []string `json:"missing_artwork"`
+		force = force || replayed
+		fingerprint := configFingerprint(c, users)
+		var st session
+		data, _, err := e.H.Get("session")
+		if err != nil {
+			return err
 		}
-		validAck := err == nil && response != nil && response.Status == 200 && len(response.Body) <= maxSnapshot && json.Unmarshal(response.Body, &ack) == nil && ack.Accepted != nil && ack.Sequence != nil
-		success := validAck && *ack.Accepted && ack.Instance != nil && *ack.Instance == st.Instance && *ack.Sequence == st.Sequence
-		if success {
-			// A duplicate ACK does not renew HA availability. If retries used up
-			// a heartbeat interval, send the current state at a fresh sequence now.
-			if now.Unix()-st.PendingSince >= heartbeatSeconds {
-				st.Newest = true
-			}
-			st.Pending = nil
-			st.Sequence++ // sequence 1 remains pending until explicitly acknowledged
-			st.Failures = 0
-			st.Next = now.Unix() + heartbeatSeconds
-			if !st.Newest {
-				return e.saveAndScheduleArt(st, ack.Missing)
-			}
-			st.Next = 0
-			st.Newest = false
-			if err := e.save(st); err != nil {
+		if len(data) > 0 {
+			if err = json.Unmarshal(data, &st); err != nil {
 				return err
 			}
-			continue // newest metadata takes priority over obsolete artwork
 		}
-		if validAck {
-			// HA forgot its instance, or rejected it as retired. Never reuse that ID.
+		now := e.H.Now().UTC()
+		reset := st.Fingerprint != fingerprint || st.Instance == "" || st.Snapshot.Version != 2
+		if reset {
 			id, err := e.H.ID()
 			if err != nil {
 				return err
 			}
-			st.Instance = id
-			st.Art = artworkState{}
-			st.Sequence = 1
-			st.Pending = nil
-			st.Newest = false
-			st.Failures = 0
-			st.Next = now.Unix() + 1
-		} else {
-			st.Failures = min(st.Failures+1, 5)
-			st.Next = now.Unix() + int64(1<<st.Failures) // 2..32 seconds
+			st = session{Fingerprint: fingerprint, Instance: id, Sequence: 1, Snapshot: Snapshot{Version: 2, Status: "no_match"}}
 		}
-		return e.save(st)
+		token, tokenExists, err := e.H.Get("refresh")
+		if err != nil {
+			return err
+		}
+		newReport := tokenExists && st.Seen != string(token)
+		refresh := force || reset || newReport || (!st.RefreshFailed && st.Expiry > 0 && now.Unix() >= st.Expiry) || (st.RefreshFailed && now.Unix() >= st.RefreshNext)
+		if refresh {
+			// Capture the token BEFORE reading the persistent player records, so reports
+			// arriving during collection remain pending for the next delivery wake.
+			snapshot, err := e.collect(users, now)
+			st.RefreshFailed = err != nil
+			st.Seen = string(token)
+			if err != nil {
+				st.RefreshFailures = min(st.RefreshFailures+1, 5)
+				st.RefreshNext = now.Unix() + int64(1<<st.RefreshFailures)
+			} else {
+				st.RefreshFailures = 0
+				st.keepArtwork(snapshot.Selected)
+				st.Snapshot = snapshot
+				st.Expiry = snapshot.Expiry
+				st.Newest = st.Pending != nil
+				if st.Pending == nil {
+					st.Next = 0
+				}
+			}
+		}
+		// An event may mean a session stopped or expired. Until collection succeeds,
+		// do not heartbeat the old snapshot and risk reviving that session. This also
+		// prevents publishing an invented empty snapshot after failed initialization.
+		if st.RefreshFailed {
+			if refresh {
+				return e.save(st)
+			}
+			return nil
+		}
+		if len(st.Snapshot.At) == 0 {
+			return e.save(st)
+		}
+		artChanged := e.applyArtwork(&st)
+		if now.Unix() < st.Next {
+			if st.Pending == nil && st.Art.RetryAt > 0 && now.Unix() >= st.Art.RetryAt {
+				return e.saveAndScheduleArt(st, nil)
+			}
+			if refresh || reset || artChanged {
+				return e.save(st)
+			}
+			return nil
+		}
+		again, err := e.deliver(u, secret, now, st)
+		if err != nil || !again {
+			return err
+		}
+		force = true
 	}
-	return e.save(st)
+	return nil
+}
+
+// deliver sends one snapshot and reports whether its ACK calls for a fresh update.
+func (e Engine) deliver(u, secret string, now time.Time, st session) (bool, error) {
+	if st.Pending == nil {
+		candidate := st.Snapshot
+		candidate.Instance = st.Instance
+		candidate.Sequence = st.Sequence
+		st.Pending = &candidate
+		st.PendingSince = now.Unix()
+		// Persist BEFORE HTTP: a lost response must retry identical metadata.
+		if err := e.save(st); err != nil {
+			return false, err
+		}
+	}
+	body, err := json.Marshal(st.Pending)
+	if err != nil {
+		return false, err
+	}
+	if len(body) > maxSnapshot {
+		return false, errors.New("snapshot too large")
+	}
+	response, err := e.H.Send(request(u, secret, "application/json", body))
+	var ack struct {
+		Accepted *bool    `json:"accepted"`
+		Instance *string  `json:"instance_id"`
+		Sequence *int64   `json:"accepted_sequence"`
+		Missing  []string `json:"missing_artwork"`
+	}
+	validAck := err == nil && response != nil && response.Status == 200 && len(response.Body) <= maxSnapshot && json.Unmarshal(response.Body, &ack) == nil && ack.Accepted != nil && ack.Sequence != nil
+	success := validAck && *ack.Accepted && ack.Instance != nil && *ack.Instance == st.Instance && *ack.Sequence == st.Sequence
+	if success {
+		// A duplicate ACK does not renew HA availability. If retries used up
+		// a heartbeat interval, send the current state at a fresh sequence now.
+		if now.Unix()-st.PendingSince >= heartbeatSeconds {
+			st.Newest = true
+		}
+		st.Pending = nil
+		st.Sequence++ // sequence 1 remains pending until explicitly acknowledged
+		st.Failures = 0
+		st.Next = now.Unix() + heartbeatSeconds
+		if !st.Newest {
+			return false, e.saveAndScheduleArt(st, ack.Missing)
+		}
+		st.Next = 0
+		st.Newest = false
+		return true, e.save(st)
+	}
+	if validAck {
+		// HA forgot its instance, or rejected it as retired. Never reuse that ID.
+		id, err := e.H.ID()
+		if err != nil {
+			return false, err
+		}
+		st.Instance = id
+		st.Art = artworkState{}
+		st.Sequence = 1
+		st.Pending = nil
+		st.Newest = false
+		st.Failures = 0
+		st.Next = now.Unix() + 1
+	} else {
+		st.Failures = min(st.Failures+1, 5)
+		st.Next = now.Unix() + int64(1<<st.Failures) // 2..32 seconds
+	}
+	return false, e.save(st)
 }
 func (e Engine) save(st session) error {
 	b, err := json.Marshal(st)

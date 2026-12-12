@@ -37,9 +37,10 @@ func TestSharedProtocolFixtures(t *testing.T) {
 		}
 		return &Response{Status: 200}, nil
 	}
-	if err := (Engine{h}).deliver(h.url, h.secret, h.now, state); err != nil {
+	if err := (Engine{h}).save(state); err != nil {
 		t.Fatal(err)
 	}
+	tick(t, h)
 	var saved session
 	if err := json.Unmarshal(h.cache["session"], &saved); err != nil {
 		t.Fatal(err)
