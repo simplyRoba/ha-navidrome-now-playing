@@ -31,8 +31,6 @@ check_directory() {
 }
 check_directory
 (umask 022; mkdir -p "$output")
-# The directory bind mount and final package must be readable by non-root Navidrome.
-chmod a+rx "$output"
 [ -r "$output" ] && [ -w "$output" ] && [ -x "$output" ] || fail 'Output directory must be readable, writable and searchable'
 localtemp=
 lock=$output/.build.lock

@@ -134,12 +134,20 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(self.artifact.read_bytes(), b"old package")
         self.assert_clean()
 
-    def test_existing_output_is_readable_by_nonroot(self):
-        self.output.chmod(0o700)
-        result = self.run_build()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(stat.S_IMODE(self.output.stat().st_mode) & 0o555, 0o555)
-        self.assert_clean()
+    def test_existing_output_keeps_private_permissions(self):
+        custom = self.root / "private output"
+        custom.mkdir()
+        for output, args in ((self.output, []), (custom, [str(custom)])):
+            for mode, expected in (("build-fail", 1), ("", 0)):
+                with self.subTest(output=output, mode=mode):
+                    output.chmod(0o700)
+                    result = self.run_build(mode, args=args)
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o700)
+                    if not mode:
+                        package = output / self.artifact.name
+                        self.assertEqual(stat.S_IMODE(package.stat().st_mode), 0o644)
+                    self.assert_clean()
 
     def test_custom_absolute_output_directory(self):
         custom = self.root / "absolute output"
