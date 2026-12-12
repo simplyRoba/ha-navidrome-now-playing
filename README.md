@@ -29,6 +29,7 @@ The entity is read-only. Playback controls remain in your music client.
 - Home Assistant 2026.2.3+ with HACS
 - Navidrome 0.64.2+ with plugins enabled
 - A Home Assistant URL reachable from Navidrome
+- A music client that reports current playback to Navidrome via `reportPlayback` or `scrobble(submission=false)`. Reporting only completed plays is not enough.
 
 ## Quick start
 
@@ -56,7 +57,17 @@ Use HTTPS unless you trust the entire network path between Navidrome and Home As
 4. Grant the plugin access to the account used by your playback client, approve its permissions and save.
 5. Select **Finish** in Home Assistant, then enable the Navidrome plugin.
 
-Play music and check the entity’s track metadata and artwork.
+### Verify playback
+
+Start a new track and check the **Navidrome** media player in Home Assistant. The title should appear first; artwork loads separately.
+
+If the track doesn’t appear, open **Developer tools → States** and find the entity (usually `media_player.navidrome`).
+
+| State | What to check |
+| --- | --- |
+| `unavailable` | Home Assistant is waiting for its first update or hasn’t accepted a new one in five minutes. Check that the plugin is enabled, Navidrome can reach the Push URL and the secret matches. |
+| `idle` with `selection_status: no_match` | No playback matches. Check that the client sends now-playing reports, its account has plugin access and both [filters](#configuration) match or are blank. |
+| `idle` with `selection_status: ambiguous` | More than one user matches. Set **Playback username** in the plugin to follow one user. |
 
 ## Configuration
 
@@ -70,8 +81,6 @@ Configure playback filters in the Navidrome plugin.
 | Player name | Optional exact, case-sensitive player name. |
 
 Both filters apply when set. Leave **Player name** blank to follow playback across players.
-
-If different matching users are playing simultaneously, the entity stays idle. Set **Playback username** to select one user.
 
 Use **Reconfigure** in Home Assistant to change its URL or generate a new pairing secret.
 
