@@ -33,6 +33,8 @@ The entity is read-only. Playback controls remain in your music client.
 
 ## Quick start
 
+Already have a Home Assistant entry? [Upgrade in place](#upgrade-in-place) instead of adding another integration.
+
 ### Home Assistant
 
 1. In HACS, open **Custom repositories**.
@@ -67,7 +69,7 @@ If the track doesn’t appear, open **Developer tools → States** and find the 
 
 | State | What to check |
 | --- | --- |
-| `unavailable` | Home Assistant is waiting for its first update or hasn’t accepted a new one in five minutes. Check that the plugin is enabled, Navidrome can reach the Push URL and the secret matches. |
+| `unavailable` | Home Assistant is waiting for its first update or hasn’t accepted a new one in five minutes. Check that the plugin is enabled, Navidrome can reach the Push URL and the secret matches. After an upgrade, check for [saved filters](#upgrade-in-place). |
 | `idle` with `selection_status: no_match` | No playback matches. Check that the client sends now-playing reports, its account has plugin access and both [filters](#configuration) match or are blank. |
 | `idle` with `selection_status: ambiguous` | More than one user matches. Set **Playback username** in the plugin to follow one user. |
 
@@ -85,6 +87,15 @@ Configure playback filters in the Navidrome plugin.
 Both filters apply when set. Leave **Player name** blank to follow playback across players.
 
 Use **Reconfigure** in Home Assistant to change its URL or generate a new pairing secret.
+
+## Upgrade in place
+
+Keep the existing Home Assistant entry to preserve the entity ID. Update the integration through HACS and restart Home Assistant. Install the [Navidrome plugin](#navidrome) from the same release. If replacing an existing `.ndp`, keep its filename and rescan. Home Assistant no longer accepts v1 updates.
+
+- **Already using push:** Keep the Push URL and secret. Re-enable the plugin if needed. If the entity stays `unavailable`, open **Reconfigure** on the existing entry and confirm the Home Assistant URL to check for saved filters.
+- **Switching from polling:** Open **Reconfigure** on the existing entry and follow [Pairing](#pairing) from step 2. Selecting **Finish** removes the old Navidrome account credentials from the entry.
+
+If **Reconfigure** shows saved filters, copy them into the plugin exactly, including spaces. Leave blank fields blank. Home Assistant rejects updates until both filters match. Once the entity shows `idle` or playback, you can change filters in Navidrome alone.
 
 ## Development
 
