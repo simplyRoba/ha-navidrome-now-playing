@@ -48,6 +48,8 @@ The entity is read-only. Playback controls remain in your music client.
 
 ### Pairing
 
+Use HTTPS unless you trust the entire network path between Navidrome and Home Assistant. HTTP sends the pairing secret and playback data without encryption.
+
 1. In Home Assistant, open **Settings → Devices & services → Add integration → Navidrome Now Playing**.
 2. Enter the Home Assistant URL reachable from Navidrome.
 3. Copy the displayed **Push URL** and **secret** into the Navidrome plugin settings.

@@ -18,7 +18,7 @@
       },
       "pairing": {
         "title": "Navidrome koppeln",
-        "description": "Push-URL: {push_url}\n\nKopplungsgeheimnis: {secret}\n\nKopiere diese Werte in das Navidrome-Plugin. Wähle Fertig, bevor du das Plugin aktivierst. {filter_migration, select, pending {\n\nDamit die Wiedergabe angezeigt wird, übernimm diese gespeicherten Filter genau wie angezeigt in das Plugin, einschließlich der Leerzeichen. Danach verwaltest du die Filter in Navidrome.\n\n**Wiedergabe-Benutzername (Playback username)**{playback_username, select, blank {: Leer lassen.} other {:\n\n{playback_username}}}\n\n**Player-Name (Player name)**{player_name, select, blank {: Leer lassen.} other {:\n\n{player_name}}}} other {}}"
+        "description": "{scheme, select, http {**HTTP überträgt das Kopplungsgeheimnis und die Wiedergabedaten unverschlüsselt.** Verwende HTTPS, wenn du nicht der gesamten Verbindung zwischen Navidrome und Home Assistant vertraust.\n\n} other {}}Push-URL: {push_url}\n\nKopplungsgeheimnis: {secret}\n\nKopiere diese Werte in das Navidrome-Plugin. Wähle Fertig, bevor du das Plugin aktivierst. {filter_migration, select, pending {\n\nDamit die Wiedergabe angezeigt wird, übernimm diese gespeicherten Filter genau wie angezeigt in das Plugin, einschließlich der Leerzeichen. Danach verwaltest du die Filter in Navidrome.\n\n**Wiedergabe-Benutzername (Playback username)**{playback_username, select, blank {: Leer lassen.} other {:\n\n{playback_username}}}\n\n**Player-Name (Player name)**{player_name, select, blank {: Leer lassen.} other {:\n\n{player_name}}}} other {}}"
       }
     },
     "error": {

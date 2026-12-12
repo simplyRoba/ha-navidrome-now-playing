@@ -17,23 +17,30 @@ from custom_components.navidrome_nowplaying.const import (
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
-async def test_new_push_setup_and_pairing(hass):
+@pytest.mark.parametrize("scheme", ["http", "https"])
+async def test_new_push_setup_and_pairing(hass, scheme):
     initial = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert initial["step_id"] == "user"
     assert set(str(key) for key in initial["data_schema"].schema) == {"ha_base_url"}
     result = await hass.config_entries.flow.async_configure(
         initial["flow_id"],
         {
-            "ha_base_url": "https://ha.example/prefix/",
+            "ha_base_url": f"{scheme}://ha.example/prefix/",
         },
     )
     assert result["step_id"] == "pairing"
     assert (
-        "https://ha.example/prefix/api/navidrome_nowplaying/"
+        f"{scheme}://ha.example/prefix/api/navidrome_nowplaying/"
         in result["description_placeholders"]["push_url"]
     )
     assert len(result["description_placeholders"]["secret"]) >= 43
-    assert set(result["description_placeholders"]) == {"push_url", "secret", "filter_migration"}
+    assert set(result["description_placeholders"]) == {
+        "scheme",
+        "push_url",
+        "secret",
+        "filter_migration",
+    }
+    assert result["description_placeholders"]["scheme"] == scheme
     assert result["description_placeholders"]["filter_migration"] == "none"
     with patch(
         "custom_components.navidrome_nowplaying.async_setup_entry", new=AsyncMock(return_value=True)
@@ -93,6 +100,7 @@ async def test_migrate_and_rotate_push(hass):
     )
     assert result["step_id"] == "pairing"
     assert result["description_placeholders"] == {
+        "scheme": "http",
         "push_url": result["description_placeholders"]["push_url"],
         "secret": result["description_placeholders"]["secret"],
         "filter_migration": "pending",
@@ -127,6 +135,7 @@ async def test_migrate_and_rotate_push(hass):
                 "rotate_secret": rotate,
             },
         )
+        assert result["description_placeholders"]["scheme"] == "https"
         with patch.object(hass.config_entries, "async_schedule_reload"):
             await hass.config_entries.flow.async_configure(result["flow_id"], {})
         assert entry.data["receiver_id"] == original_receiver
@@ -198,6 +207,7 @@ async def test_reconfigure_pairing_pending_filters(hass, push, saved_data, shown
     else:
         assert secret != "api-pass"
     assert placeholders == {
+        "scheme": "https",
         "filter_migration": "pending" if shown_filters else "none",
         **shown_filters,
     }

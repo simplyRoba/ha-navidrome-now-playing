@@ -18,7 +18,7 @@
       },
       "pairing": {
         "title": "Pair Navidrome",
-        "description": "Push URL: {push_url}\n\nDedicated secret: {secret}\n\nCopy these into the Navidrome plugin. Select Finish before enabling the plugin. {filter_migration, select, pending {\n\nBefore playback can appear, copy these saved filters into the plugin exactly as shown, including spaces. After that, change filters only in Navidrome.\n\n**Playback username**{playback_username, select, blank {: Leave blank.} other {:\n\n{playback_username}}}\n\n**Player name**{player_name, select, blank {: Leave blank.} other {:\n\n{player_name}}}} other {}}"
+        "description": "{scheme, select, http {**HTTP sends the pairing secret and playback data without encryption.** Use HTTPS unless you trust the entire network path.\n\n} other {}}Push URL: {push_url}\n\nDedicated secret: {secret}\n\nCopy these into the Navidrome plugin. Select Finish before enabling the plugin. {filter_migration, select, pending {\n\nBefore playback can appear, copy these saved filters into the plugin exactly as shown, including spaces. After that, change filters only in Navidrome.\n\n**Playback username**{playback_username, select, blank {: Leave blank.} other {:\n\n{playback_username}}}\n\n**Player name**{player_name, select, blank {: Leave blank.} other {:\n\n{player_name}}}} other {}}"
       }
     },
     "error": {

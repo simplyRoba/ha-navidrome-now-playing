@@ -22,3 +22,13 @@ def test_translation_keys_match_strings() -> None:
     for language in ("de", "en"):
         translated = json.loads((INTEGRATION_DIR / "translations" / f"{language}.json").read_text())
         assert _leaf_paths(translated) == canonical_paths
+
+
+def test_pairing_warning_is_only_shown_for_http() -> None:
+    for language in ("en", "de"):
+        translated = json.loads((INTEGRATION_DIR / "translations" / f"{language}.json").read_text())
+        description = translated["config"]["step"]["pairing"]["description"]
+        warning, separator, pairing = description.partition("} other {}}")
+        assert warning.startswith("{scheme, select, http {")
+        assert "HTTPS" in warning
+        assert separator and "{push_url}" in pairing and "{secret}" in pairing

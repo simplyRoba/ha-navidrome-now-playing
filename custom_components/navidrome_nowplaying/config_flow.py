@@ -6,6 +6,7 @@ import secrets
 from collections.abc import Mapping
 from html import escape
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import voluptuous as vol
@@ -122,6 +123,7 @@ class NavidromeNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(title="Navidrome", data=self._pending)
 
         placeholders = {
+            "scheme": urlsplit(self._pending["push_url"]).scheme,
             "push_url": self._pending["push_url"],
             "secret": self._pending["secret"],
             "filter_migration": "none",
