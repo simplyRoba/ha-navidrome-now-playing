@@ -636,30 +636,38 @@ async def test_only_selected_artwork_is_requested(hass, push_entry, hass_client_
     assert (await response.json())["missing_artwork"] == []
 
 
-async def test_upload_survives_unrelated_heartbeat(hass, push_entry, hass_client_no_auth):
+@pytest.mark.parametrize("transition", ["heartbeat", "different_cover", "idle"])
+async def test_upload_requires_continuous_selection(
+    hass, push_entry, hass_client_no_auth, transition
+):
     client = await hass_client_no_auth()
     await client.post(URL, headers=HEADERS, json=payload())
     started, release = asyncio.Event(), asyncio.Event()
+    headers = {**HEADERS, "X-Navidrome-Artwork-ID": "cover", "Content-Type": "image/png"}
 
     async def delayed_read(request, limit):
-        if request.path.endswith("/artwork"):
+        if request.path.endswith("/artwork") and not started.is_set():
             started.set()
             await release.wait()
         return await read_body(request, limit)
 
     with patch("custom_components.navidrome_nowplaying.push.read_body", new=delayed_read):
-        upload = asyncio.create_task(
-            client.post(
-                URL + "/artwork",
-                headers={**HEADERS, "X-Navidrome-Artwork-ID": "cover", "Content-Type": "image/png"},
-                data=PNG,
-            )
-        )
+        upload = asyncio.create_task(client.post(URL + "/artwork", headers=headers, data=PNG))
         await started.wait()
-        await client.post(URL, headers=HEADERS, json=payload(2))
+        update = payload(2, selected=transition != "idle")
+        if transition == "different_cover":
+            update["selected_stream"]["coverArt"] = "other"
+        await client.post(URL, headers=HEADERS, json=update)
+        expected = PNG
+        if transition != "heartbeat":
+            response = await client.post(URL, headers=HEADERS, json=payload(3))
+            assert (await response.json())["missing_artwork"] == ["cover"]
+            expected = PNG + b"newer copy"
+            response = await client.post(URL + "/artwork", headers=headers, data=expected)
+            assert response.status == 200
         release.set()
-        assert (await upload).status == 200
-    assert push_entry.runtime_data.image("cover")[:2] == (PNG, "image/png")
+        assert (await upload).status == (200 if transition == "heartbeat" else 409)
+    assert push_entry.runtime_data.image("cover")[:2] == (expected, "image/png")
 
 
 async def test_delayed_requests_cannot_cross_secret_rotation(hass, push_entry, hass_client_no_auth):

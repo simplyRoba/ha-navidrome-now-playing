@@ -189,7 +189,8 @@ class PushCoordinator(DataUpdateCoordinator[NowPlayingSnapshot]):
                 "Copy saved filters from Reconfigure in Home Assistant to Navidrome plugin settings"
             )
             raise SourceFiltersMismatch
-        if instance != self.instance:
+        instance_changed = instance != self.instance
+        if instance_changed:
             # A fresh receiver can adopt a running sender after HA reload/restart.
             # Once paired, require a new-instance handshake and never evict retired
             # identities: reject excess transitions rather than permit old replay.
@@ -201,7 +202,6 @@ class PushCoordinator(DataUpdateCoordinator[NowPlayingSnapshot]):
                 self.retired.add(self.instance)
             self.instance = instance
             self.sequence = 0
-            self.generation += 1
         if sequence < self.sequence:
             return False
         if sequence == self.sequence:
@@ -209,7 +209,11 @@ class PushCoordinator(DataUpdateCoordinator[NowPlayingSnapshot]):
             return True
         self.sequence = sequence
         selected_art = selection.entry.cover_art if selection.entry else None
-        self.wanted = {selected_art} if selected_art else set()
+        wanted = {selected_art} if selected_art else set()
+        # An upload must stay requested throughout the read, even if its ID returns.
+        if instance_changed or wanted != self.wanted:
+            self.generation += 1
+            self.wanted = wanted
         self.data = NowPlayingSnapshot(instant, selection)
         if self._cancel_timeout:
             self._cancel_timeout()
