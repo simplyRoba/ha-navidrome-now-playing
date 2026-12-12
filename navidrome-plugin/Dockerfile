@@ -1,4 +1,4 @@
-FROM golang:1.25 AS build
+FROM golang:1.26.12 AS build
 WORKDIR /src
 COPY navidrome-plugin/go.mod navidrome-plugin/go.sum ./
 RUN go mod download

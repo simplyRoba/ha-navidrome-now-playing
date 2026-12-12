@@ -19,7 +19,7 @@ For Python 3.13, substitute `python3.13` and `homeassistant==2026.2.3`. Minimum 
 
 ## Navidrome
 
-Requires Go 1.25+, `make` and Python 3. Use `GO=/absolute/path/to/go` for a custom executable.
+Requires Go 1.26.12+, `make` and Python 3. Use `GO=/absolute/path/to/go` for a custom executable.
 
 From the repository root:
 

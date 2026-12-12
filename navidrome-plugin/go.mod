@@ -1,6 +1,6 @@
 module ha-navidrome-now-playing/plugin
 
-go 1.25.0
+go 1.26.12
 
 require github.com/navidrome/navidrome/plugins/pdk/go v0.0.0-20260923224211-101145742f47
 

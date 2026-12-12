@@ -9,9 +9,9 @@ separate from the AGPL-3.0-only license for original project material.
 **Material:** runtime and standard-library code linked into `plugin.wasm` by the
 Go compiler.
 
-**Source:** [Go 1.25.0](https://github.com/golang/go/tree/go1.25.0), as specified in
-[`navidrome-plugin/go.mod`](navidrome-plugin/go.mod). The Docker build uses the
-Go 1.25 image, whose patch version can differ.
+**Source:** [Go 1.26.12](https://github.com/golang/go/tree/go1.26.12), as specified in
+[`navidrome-plugin/go.mod`](navidrome-plugin/go.mod) and the
+[Dockerfile](navidrome-plugin/Dockerfile).
 
 **License:** BSD-3-Clause. The complete upstream notice is reproduced below.
 
