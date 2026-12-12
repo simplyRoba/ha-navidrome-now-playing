@@ -1,7 +1,7 @@
 {
   "name": "Home Assistant Now Playing",
   "author": "ha-navidrome-now-playing contributors",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Select authorized playback and push its state and artwork to Home Assistant.",
   "permissions": {
     "users": {
