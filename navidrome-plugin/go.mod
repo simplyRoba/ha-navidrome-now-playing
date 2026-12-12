@@ -2,7 +2,7 @@ module ha-navidrome-now-playing/plugin
 
 go 1.26.12
 
-require github.com/navidrome/navidrome/plugins/pdk/go v0.0.0-20260923224211-101145742f47
+require github.com/navidrome/navidrome/plugins/pdk/go v0.0.0-20261129194128-b2debbb31c4c
 
 require (
 	github.com/davecgh/go-spew v1.1.1 // indirect

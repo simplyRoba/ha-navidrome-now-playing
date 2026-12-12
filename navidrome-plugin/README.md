@@ -25,7 +25,7 @@ Build failures retain the previous package. Mount only `build/navidrome-plugin/n
 
 ## Native build
 
-Requires Go 1.26.12+, `make`, and Python 3 for tests/verification. SDK pin: Navidrome 0.64.2 commit `101145742f47`; target: WASI p1.
+Requires Go 1.26.12+, `make`, and Python 3 for tests/verification. The WASI p1 build uses the SDK from Navidrome 0.65.0 (`b2debbb31c4c`) and targets host APIs available in Navidrome 0.64.2.
 
 From `navidrome-plugin/`:
 

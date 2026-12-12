@@ -82,11 +82,11 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 **Material:** host API bindings and plugin interfaces linked into `plugin.wasm`.
 
-**Source:** [`github.com/navidrome/navidrome/plugins/pdk/go`](https://github.com/navidrome/navidrome/tree/101145742f47/plugins/pdk/go),
-version `v0.0.0-20260923224211-101145742f47`.
+**Source:** [`github.com/navidrome/navidrome/plugins/pdk/go`](https://github.com/navidrome/navidrome/tree/b2debbb31c4c/plugins/pdk/go),
+version `v0.0.0-20261129194128-b2debbb31c4c`.
 
 **License:** GNU General Public License version 3, from the pinned Navidrome
-repository's [`LICENSE`](https://github.com/navidrome/navidrome/blob/101145742f47/LICENSE).
+repository's [`LICENSE`](https://github.com/navidrome/navidrome/blob/b2debbb31c4c/LICENSE).
 The complete text is reproduced below.
 
 ## Navidrome artwork
