@@ -374,6 +374,7 @@ async def test_heartbeats_extend_five_minute_timeout(
     await hass.async_block_till_done()
     sample = push_entry.runtime_data.data.polled_at
     for elapsed in (90, 180, 270):
+        snapshot["sequence"] += 1
         freezer.move_to(start + timedelta(seconds=elapsed))
         async_fire_time_changed(hass, dt_util.utcnow())
         await hass.async_block_till_done()
@@ -396,6 +397,29 @@ async def test_heartbeats_extend_five_minute_timeout(
     await hass.async_block_till_done()
     assert not push_entry.runtime_data.last_update_success
     assert hass.states.get("media_player.navidrome").state == "unavailable"
+
+
+async def test_repeated_lost_acks_do_not_keep_playback_alive(
+    hass, push_entry, hass_client_no_auth, freezer
+):
+    client = await hass_client_no_auth()
+    start = dt_util.utcnow()
+    playing = payload(12)
+    for elapsed in range(0, 361, 30):
+        freezer.move_to(start + timedelta(seconds=elapsed))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        response = await client.post(URL, headers=HEADERS, json=playing)
+        ack = await response.json()
+        assert ack["accepted"] and ack["accepted_sequence"] == 12
+        assert ack["missing_artwork"] == ["cover"]
+        await hass.async_block_till_done()
+        expected = "playing" if elapsed < 300 else "unavailable"
+        assert hass.states.get("media_player.navidrome").state == expected
+
+    await client.post(URL, headers=HEADERS, json=payload(13, selected=False))
+    await hass.async_block_till_done()
+    assert hass.states.get("media_player.navidrome").state == "idle"
 
 
 async def test_delayed_upload_and_timeout_do_not_revive(hass, push_entry, hass_client_no_auth):
@@ -443,11 +467,13 @@ async def test_delayed_upload_and_timeout_do_not_revive(hass, push_entry, hass_c
     await hass.async_block_till_done()
     assert not coordinator.last_update_success
     assert hass.states.get("media_player.navidrome").state == "unavailable"
-    # A duplicate of the current snapshot is a valid heartbeat, not fresh position data.
+    # A retry cannot revive playback after timeout, even with a newer sample time.
     snapshot = payload(3)
     instant = coordinator.data.polled_at
     await client.post(URL, headers=HEADERS, json=snapshot)
     assert coordinator.data.polled_at == instant
+    assert not coordinator.last_update_success
+    await client.post(URL, headers=HEADERS, json=payload(4))
     assert coordinator.last_update_success
 
 

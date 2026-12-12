@@ -211,13 +211,13 @@ class PushCoordinator(DataUpdateCoordinator[NowPlayingSnapshot]):
             self.generation += 1
         if sequence < self.sequence:
             return False
-        if sequence > self.sequence:
-            self.sequence = sequence
-            selected_art = selection.entry.cover_art if selection.entry else None
-            # Only one image can be displayed. Requesting every matching stream
-            # would exceed the cache working set and starve the selected image.
-            self.wanted = {selected_art} if selected_art else set()
-            self.data = NowPlayingSnapshot(instant, selection)
+        if sequence == self.sequence:
+            # Repeat a lost ACK, but a retry may be holding back a newer stop.
+            return True
+        self.sequence = sequence
+        selected_art = selection.entry.cover_art if selection.entry else None
+        self.wanted = {selected_art} if selected_art else set()
+        self.data = NowPlayingSnapshot(instant, selection)
         if self._cancel_timeout:
             self._cancel_timeout()
         self._cancel_timeout = async_call_later(self.hass, PUSH_TIMEOUT_SECONDS, self._expired)

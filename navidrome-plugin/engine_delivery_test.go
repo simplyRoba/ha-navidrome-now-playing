@@ -75,6 +75,22 @@ func TestPluginRestartStartsNewSessionAndRestoresKV(t *testing.T) {
 		t.Fatal("scheduler wrote callback records")
 	}
 }
+func TestLostAcksPastHeartbeatImmediatelyAdvanceSequence(t *testing.T) {
+	h := fixture()
+	h.send = func(Request) (*Response, error) { return nil, errors.New("reply lost") }
+	tick(t, h)
+	first := latest(t, h)
+	h.now = h.now.Add(91 * time.Second)
+	h.send = nil
+	tick(t, h)
+	if len(h.requests) != 3 || string(h.requests[0].Body) != string(h.requests[1].Body) {
+		t.Fatal("expected an identical retry followed by a fresh heartbeat")
+	}
+	if got := latest(t, h); got.Instance != first.Instance || got.Sequence != 2 || got.At != first.At {
+		t.Fatal(got)
+	}
+}
+
 func TestBadAcknowledgementsKeepSequenceAndBoundBackoff(t *testing.T) {
 	for _, tc := range []struct {
 		status int

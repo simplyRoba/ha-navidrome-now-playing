@@ -41,9 +41,9 @@ Existing HA filters must match the source-declared `filters` before its first ac
 - Established receiver: require sequence 1 for a new instance; reject retired identities.
 - After 1024 retired identities: reject further transitions until reload rather than evict replay protection.
 - Same instance, higher sequence: replace state and refresh liveness.
-- Duplicate sequence: acknowledge current state, retain contents and refresh liveness.
+- Duplicate sequence: repeat the acknowledgement and current artwork request, but do not replace state, extend the timeout or restore availability. A retry may be holding back a stop.
 - Lower sequence or rejected instance: retain state; do not refresh liveness.
-- Send heartbeats every 90 seconds. Mark unavailable after 300 seconds without accepted metadata.
+- Send heartbeats every 90 seconds with a new sequence, even when the sample is unchanged. Mark unavailable after 300 seconds without a newly accepted sequence.
 - Clear ordering state and artwork cache on receiver reload/unload.
 
 ## Acknowledgement

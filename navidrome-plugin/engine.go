@@ -86,6 +86,7 @@ type session struct {
 	Seen            string
 	Snapshot        Snapshot // newest collected snapshot; never mutate Pending
 	Pending         *Snapshot
+	PendingSince    int64
 	Newest          bool
 	ImageCursor     int
 	Next            int64
@@ -322,6 +323,7 @@ func (e Engine) deliver(u, secret string, now time.Time, st session) error {
 			candidate.Instance = st.Instance
 			candidate.Sequence = st.Sequence
 			st.Pending = &candidate
+			st.PendingSince = now.Unix()
 			// Persist BEFORE HTTP: a lost response must retry identical metadata.
 			if err := e.save(st); err != nil {
 				return err
@@ -347,6 +349,11 @@ func (e Engine) deliver(u, secret string, now time.Time, st session) error {
 			var streams []Stream
 			if st.Pending.Status == "selected" && st.Pending.Selected != nil {
 				streams = []Stream{st.Pending.Selected}
+			}
+			// A duplicate ACK does not renew HA availability. If retries used up
+			// a heartbeat interval, send the current state at a fresh sequence now.
+			if now.Unix()-st.PendingSince >= heartbeatSeconds {
+				st.Newest = true
 			}
 			st.Pending = nil
 			st.Sequence++ // sequence 1 remains pending until explicitly acknowledged
